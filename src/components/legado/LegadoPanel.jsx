@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import {
   Sparkles, Check, X, Star, RotateCcw, Link2, Copy, ExternalLink, MonitorPlay,
-  Flag, Download, RefreshCw, Power, PlayCircle, PauseCircle, Flame, Trash2,
+  Flag, Download, RefreshCw, Power, PlayCircle, PauseCircle, Flame, Trash2, QrCode,
 } from 'lucide-react';
 import { supabase } from '../../lib/supabase';
 import { Card } from '../ui/Card';
@@ -34,6 +34,8 @@ export function LegadoPanel() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [exporting, setExporting] = useState(null);
+  const [qr, setQr] = useState('');
+  const [showQr, setShowQr] = useState(false);
   const reloadTimer = useRef(0);
 
   const flash = (m) => { setToast(m); setTimeout(() => setToast(''), 3200); };
@@ -140,6 +142,30 @@ export function LegadoPanel() {
     if (error || !data?.ok) { flash('No se pudo vaciar.'); return; }
     flash(`${data.n} rechazada${data.n === 1 ? '' : 's'} borrada${data.n === 1 ? '' : 's'}.`);
     load();
+  };
+
+  const toggleQr = async () => {
+    if (!showQr && !qr) {
+      try {
+        const { qrSvg } = await import('../../lib/qr');
+        setQr(qrSvg(publicLink, { fg: '#0a0806', bg: '#ffffff', margin: 4 }));
+      } catch (err) {
+        if (isChunkLoadError(err) && recoverFromStaleChunk()) return;
+        flash('No se pudo generar el QR.'); return;
+      }
+    }
+    setShowQr((v) => !v);
+  };
+  const downloadQrPng = () => {
+    if (!qr) return;
+    const img = new Image();
+    img.onload = () => {
+      const S = 1024; const cv = document.createElement('canvas'); cv.width = S; cv.height = S;
+      const ctx = cv.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, S, S);
+      ctx.imageSmoothingEnabled = false; ctx.drawImage(img, 0, 0, S, S);
+      cv.toBlob((blob) => { if (blob) downloadBlob(blob, 'LEGADO-2026-QR.png'); }, 'image/png');
+    };
+    img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qr);
   };
 
   const toggleSel = (id) => setSelected((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
@@ -266,7 +292,14 @@ export function LegadoPanel() {
             <span className="text-sm text-gray-300">Participación (QR):</span>
             <code className="text-xs text-gray-400 break-all">{publicLink}</code>
             <button type="button" onClick={() => copy(publicLink, 'Enlace de participación')} className="text-gray-400 hover:text-gold-300"><Copy className="h-4 w-4" /></button>
+            <button type="button" onClick={toggleQr} className="text-gray-400 hover:text-gold-300 text-xs flex items-center gap-1"><QrCode className="h-4 w-4" />{showQr ? 'ocultar QR' : 'ver QR'}</button>
           </div>
+          {showQr && qr && (
+            <div className="flex flex-col items-center gap-2 py-2">
+              <img src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qr)}`} alt="QR de participación" className="w-44 h-44 rounded-lg bg-white p-2" />
+              <button type="button" onClick={downloadQrPng} className="text-xs text-gold-300 hover:text-gold-200 flex items-center gap-1"><Download className="h-3.5 w-3.5" />Descargar QR (PNG)</button>
+            </div>
+          )}
           <div className="flex items-center gap-2 flex-wrap">
             <MonitorPlay className="h-4 w-4 text-gold-300 shrink-0" />
             <span className="text-sm text-gray-300">Proyección:</span>
