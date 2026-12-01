@@ -56,6 +56,8 @@ export class LegadoEngine {
     this.ema = 16.7;
     this.revealIndex = -1;        // posición en this.particles (derivada de revealId)
     this.revealId = null;         // ID de la expresión revelada (la fuente de verdad)
+    this.selectedId = null;       // selección LÓGICA (revelada o en transición); sigue el recorrido
+    this._navT = 0;               // timer del recorrido estrella→estrella (cierra → abre)
     this.black = false;
     this.compose = false;
     this.sprites = null;
@@ -63,6 +65,11 @@ export class LegadoEngine {
     this._last = 0;
     this._pendingFormed = false;
     this._running = false;
+
+    // Cielo sutil: estrellas fugaces ocasionales (movimiento cada tantos segundos).
+    this.shooting = [];
+    this.reduceMotion = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+    this._nextShoot = performance.now() + 2500 + Math.random() * 3000;
 
     this.sprites = {
       gold: makeGlowSprite('rgba(255,236,175,1)', 'rgba(255,196,90,ALPHA)'),
@@ -92,6 +99,7 @@ export class LegadoEngine {
   destroy() {
     this._running = false;
     cancelAnimationFrame(this._raf);
+    clearTimeout(this._navT);
   }
 
   _adapt() {
@@ -128,6 +136,18 @@ export class LegadoEngine {
 
   _mkAmbient() {
     return { x: Math.random() * this.w, y: Math.random() * this.h, r: 0.5 + Math.random() * 1.4, s: 0.05 + Math.random() * 0.25, a: 0.08 + Math.random() * 0.22, t: Math.random() * 6.28 };
+  }
+
+  // Estrella fugaz: nace fuera de un borde lateral y cruza en diagonal con cola.
+  _spawnShoot() {
+    const fromLeft = Math.random() < 0.5;
+    const x = fromLeft ? -30 : this.w + 30;
+    const y = Math.random() * this.h * 0.55;
+    const speed = 5 + Math.random() * 4;
+    this.shooting.push({
+      x, y, vx: (fromLeft ? 1 : -1) * speed, vy: speed * (0.22 + Math.random() * 0.3),
+      life: 1, len: 70 + Math.random() * 90,
+    });
   }
 
   // ── Cruz: generamos slots (posiciones objetivo) que llenan una cruz latina. El
@@ -217,6 +237,10 @@ export class LegadoEngine {
       if (ri < 0) { this.revealId = null; this.revealIndex = -1; this.onReturn(); }
       else this.revealIndex = ri;
     }
+    // Si la selección lógica (en transición) se quitó del feed, la soltamos limpio.
+    if (this.selectedId != null && !this.particles.some((p) => !p.out && p.id === this.selectedId)) {
+      this.selectedId = null; clearTimeout(this._navT);
+    }
     this._emitStats();
   }
 
@@ -257,6 +281,15 @@ export class LegadoEngine {
       a.y -= a.s * k; a.t += 0.01 * k; a.x += Math.sin(a.t) * 0.2 * k;
       if (a.y < -4) { a.y = this.h + 4; a.x = Math.random() * this.w; }
     }
+    // Estrellas fugaces ocasionales (cada 4–10 s; se saltean con reduced-motion o en negro).
+    if (!this.reduceMotion && !this.black) {
+      if (now > this._nextShoot) { this._spawnShoot(); this._nextShoot = now + 4000 + Math.random() * 6000; }
+      for (let i = this.shooting.length - 1; i >= 0; i--) {
+        const s = this.shooting[i];
+        s.x += s.vx * k; s.y += s.vy * k; s.life -= 0.010 * k;
+        if (s.life <= 0 || s.x < -140 || s.x > this.w + 140 || s.y > this.h + 140) this.shooting.splice(i, 1);
+      }
+    }
   }
 
   _render() {
@@ -273,6 +306,22 @@ export class LegadoEngine {
       ctx.globalAlpha = a.a * 0.4;
       const s = a.r * 5;
       ctx.drawImage(this.sprites.gold, a.x - s / 2, a.y - s / 2, s, s);
+    }
+
+    // Estrellas fugaces: línea con cola en degradé + cabeza brillante (aditivo).
+    for (const sh of this.shooting) {
+      const sp = Math.hypot(sh.vx, sh.vy) || 1;
+      const tx = sh.x - (sh.vx / sp) * sh.len;
+      const ty = sh.y - (sh.vy / sp) * sh.len;
+      const a = 0.5 * Math.min(1, sh.life * 1.6);
+      const grad = ctx.createLinearGradient(sh.x, sh.y, tx, ty);
+      grad.addColorStop(0, `rgba(255,240,210,${a})`);
+      grad.addColorStop(1, 'rgba(255,200,120,0)');
+      ctx.globalAlpha = 1;
+      ctx.strokeStyle = grad; ctx.lineWidth = 1.6; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(sh.x, sh.y); ctx.lineTo(tx, ty); ctx.stroke();
+      ctx.globalAlpha = a;
+      ctx.drawImage(this.sprites.gold, sh.x - 7, sh.y - 7, 14, 14);
     }
 
     // Halo ADAPTATIVO a la densidad: muchas luces → halo más chico → la cruz se
@@ -325,29 +374,60 @@ export class LegadoEngine {
     this.compose = false;
     this.revealIndex = idx;
     this.revealId = p.id;
+    this.selectedId = p.id;
     if (this.sound) this.sound.reveal();
     this.onReveal(p.expr);
     this._emitStats();
   }
+
+  // ── Recorrido COMPLETO estrella→estrella ─────────────────────────────────────
+  // Las flechas / azar / click no son un salto instantáneo de mensaje: si hay una
+  // estrella abierta, primero la CERRAMOS (su luz vuelve a su punto en la cruz y el
+  // mensaje se achica/desvanece) y recién ~550 ms después ABRIMOS la siguiente desde
+  // su puntito (crece + sonido de revelación + mensaje). La selección lógica se sigue
+  // por selectedId para que el reorder del feed no corte el recorrido.
+  _liveIdx() { return this.particles.map((p, i) => (p.out ? -1 : i)).filter((i) => i >= 0); }
+  _selectedIdx() { return this.selectedId != null ? this.particles.findIndex((p) => !p.out && p.id === this.selectedId) : -1; }
+  _openById(id) {
+    const idx = this.particles.findIndex((p) => !p.out && p.id === id);
+    if (idx >= 0) this._setReveal(idx);
+  }
+  _transitionTo(id) {
+    if (id == null) return;
+    clearTimeout(this._navT);
+    const hadReveal = this.revealIndex >= 0 || this.revealId != null;
+    this.selectedId = id;
+    if (hadReveal) {
+      // Cierre visual de la actual (se achica + oculta el mensaje). Sin sonido de cierre
+      // para no saturar; la apertura siguiente trae el sonido de revelación.
+      this.revealIndex = -1; this.revealId = null;
+      this.onReturn();
+      this._emitStats();
+      this._navT = setTimeout(() => { if (this.selectedId === id) this._openById(id); }, 550);
+    } else {
+      this._openById(id);
+    }
+  }
   revealRandom() {
-    const liveIdx = this.particles.map((p, i) => (p.out ? -1 : i)).filter((i) => i >= 0);
-    if (liveIdx.length === 0) return;
-    let pick = liveIdx[Math.floor(Math.random() * liveIdx.length)];
-    if (liveIdx.length > 1 && pick === this.revealIndex) pick = liveIdx[(liveIdx.indexOf(pick) + 1) % liveIdx.length];
-    this._setReveal(pick);
+    const live = this._liveIdx();
+    if (live.length === 0) return;
+    const curIdx = this._selectedIdx();
+    let pick = live[Math.floor(Math.random() * live.length)];
+    if (live.length > 1 && pick === curIdx) pick = live[(live.indexOf(pick) + 1) % live.length];
+    this._transitionTo(this.particles[pick].id);
   }
   revealStep(dir) {
-    const liveIdx = this.particles.map((p, i) => (p.out ? -1 : i)).filter((i) => i >= 0);
-    if (liveIdx.length === 0) return;
-    const cur = liveIdx.indexOf(this.revealIndex);
-    const nextPos = cur < 0 ? (dir > 0 ? 0 : liveIdx.length - 1) : (cur + dir + liveIdx.length) % liveIdx.length;
-    this._setReveal(liveIdx[nextPos]);
+    const live = this._liveIdx();
+    if (live.length === 0) return;
+    const cur = live.indexOf(this._selectedIdx());
+    const nextPos = cur < 0 ? (dir > 0 ? 0 : live.length - 1) : (cur + dir + live.length) % live.length;
+    this._transitionTo(this.particles[live[nextPos]].id);
   }
   revealFeatured() {
     const feat = this.particles.map((p, i) => ((!p.out && p.featured) ? i : -1)).filter((i) => i >= 0);
     if (feat.length === 0) { this.revealRandom(); return; }
-    const cur = feat.indexOf(this.revealIndex);
-    this._setReveal(feat[(cur + 1 + feat.length) % feat.length]);
+    const cur = feat.indexOf(this._selectedIdx());
+    this._transitionTo(this.particles[feat[(cur + 1 + feat.length) % feat.length]].id);
   }
   pickAt(cssX, cssY) {
     let best = -1; let bestD = 1e9;
@@ -357,10 +437,12 @@ export class LegadoEngine {
       const rad = Math.max(26, p.size * 2.4);
       if (dd < rad * rad && dd < bestD) { bestD = dd; best = i; }
     }
-    if (best >= 0) this._setReveal(best);
+    if (best >= 0) this._transitionTo(this.particles[best].id);
     return best >= 0;
   }
   returnToCross() {
+    clearTimeout(this._navT);
+    this.selectedId = null;
     if (this.revealIndex < 0 && this.revealId == null) return;
     this.revealIndex = -1;
     this.revealId = null;
@@ -368,15 +450,17 @@ export class LegadoEngine {
     this.onReturn();
     this._emitStats();
   }
-  toggleBlackout() { this.black = !this.black; if (this.black) { this.revealIndex = -1; this.revealId = null; this.onReturn(); } this._emitStats(); return this.black; }
+  toggleBlackout() { clearTimeout(this._navT); this.black = !this.black; if (this.black) { this.revealIndex = -1; this.revealId = null; this.selectedId = null; this.onReturn(); } this._emitStats(); return this.black; }
   toggleCompose() {
+    clearTimeout(this._navT);
     this.compose = !this.compose;
-    if (this.compose) { this.revealIndex = -1; this.revealId = null; this.onReturn(); this.black = false; if (this.sound) this.sound.composed(); }
+    if (this.compose) { this.revealIndex = -1; this.revealId = null; this.selectedId = null; this.onReturn(); this.black = false; if (this.sound) this.sound.composed(); }
     this._emitStats();
     return this.compose;
   }
   reform() {
-    this.revealIndex = -1; this.revealId = null; this.onReturn(); this.compose = false; this.black = false;
+    clearTimeout(this._navT);
+    this.revealIndex = -1; this.revealId = null; this.selectedId = null; this.onReturn(); this.compose = false; this.black = false;
     const now = performance.now();
     let n = 0;
     this.particles.forEach((p) => {

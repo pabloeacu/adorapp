@@ -5,10 +5,17 @@ import { legadoPublicState, legadoSubmit, legadoFingerprint } from './legadoClie
 const MAX_MSG = 90;
 const MAX_SIG = 24;
 
-// Logotipo tipográfico LEGADO (degradé dorado→rojo). A nivel de módulo para no
+// Logo oficial de LEGADO 2026 (imagen provista). A nivel de módulo para no
 // crear un componente nuevo en cada render (regla react-hooks).
 function Wordmark() {
-  return <h1 className="lg-word lg-grad-text">LEGADO<small>2026</small></h1>;
+  return (
+    <img
+      className="lg-logo"
+      src="/legado-logo-horizontal.png"
+      alt="LEGADO 2026 · Avivamiento Jóvenes CAF"
+      draggable="false"
+    />
+  );
 }
 
 // Fondo ambiental sutil: chispas doradas que flotan lento (atan la página con la
@@ -139,7 +146,6 @@ export function LegadoParticipar() {
 
           {phase === 'open' && !done && (
             <>
-              <div className="lg-eyebrow">Avivamiento Jóvenes · CAF</div>
               <Wordmark />
               <p className="lg-prompt">¿Qué <b>legado</b> querés dejar en el próximo año?</p>
               <form className="lg-form" onSubmit={onSubmit}>
@@ -166,7 +172,7 @@ export function LegadoParticipar() {
                 </div>
                 <label className="lg-consent">
                   <input type="checkbox" checked={consent} onChange={(e) => setConsent(e.target.checked)} />
-                  <span>Entiendo que mi mensaje puede proyectarse de forma pública y anónima durante el congreso.</span>
+                  <span>Doy mi permiso para proyectar mi mensaje en pantalla gigante en el congreso</span>
                 </label>
                 {error && <div style={{ color: '#ff8a8a', fontSize: 14, textAlign: 'center' }}>{error}</div>}
                 <button type="submit" className="lg-btn" disabled={!canSend}>

@@ -8,6 +8,7 @@ import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { matchesSearch } from '../../lib/searchText';
 import { isChunkLoadError, recoverFromStaleChunk } from '../../lib/chunkRecovery';
+import '../../pages/legado/legado.css'; // reusa el checkbox dorado .lg-check (accent-color no anda por el reset global)
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const fmt = (iso) => {
@@ -355,14 +356,20 @@ export function LegadoPanel() {
       {(filter === 'pending' || filter === 'flagged') && filtered.length > 0 && (
         <div className="flex items-center gap-2 text-sm">
           <label className="flex items-center gap-2 text-gray-400 cursor-pointer">
-            <input type="checkbox" checked={allVisibleSelected} onChange={selectAllVisible} className="w-4 h-4 accent-gold-500" />
+            <input type="checkbox" checked={allVisibleSelected} onChange={selectAllVisible} className="lg-check" />
             Seleccionar {filtered.length}
           </label>
           {selected.size > 0 && (
             <>
               <span className="text-gray-500">· {selected.size} seleccionadas</span>
-              <Button variant="success" onClick={() => bulk('approve')} disabled={busy}><Check className="h-4 w-4 mr-1" />Aprobar</Button>
-              <Button variant="danger" onClick={() => bulk('reject')} disabled={busy}><X className="h-4 w-4 mr-1" />Rechazar</Button>
+              <button type="button" onClick={() => bulk('approve')} disabled={busy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold border transition-all duration-200 active:scale-95 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/50 text-green-300 border-green-500/40 bg-green-500/10 hover:bg-green-500/20 hover:border-green-500/60">
+                <Check className="h-4 w-4" />Aprobar
+              </button>
+              <button type="button" onClick={() => bulk('reject')} disabled={busy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-sm font-semibold border transition-all duration-200 active:scale-95 disabled:opacity-50 disabled:pointer-events-none focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-500/50 text-rose-300 border-rose-500/40 bg-rose-500/10 hover:bg-rose-500/20 hover:border-rose-500/60">
+                <X className="h-4 w-4" />Rechazar
+              </button>
             </>
           )}
         </div>
@@ -375,7 +382,7 @@ export function LegadoPanel() {
           <Card key={r.id} padding="md" className={r.flagged && r.status === 'pending' ? 'ring-1 ring-rose-500/30' : ''}>
             <div className="flex items-start gap-3">
               {(filter === 'pending' || filter === 'flagged') && (
-                <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} className="mt-1 w-4 h-4 accent-gold-500 shrink-0" />
+                <input type="checkbox" checked={selected.has(r.id)} onChange={() => toggleSel(r.id)} className="lg-check mt-1" />
               )}
               <div className="flex-1 min-w-0">
                 <p className="text-gray-100 text-[15px] leading-snug break-words">{r.message}</p>

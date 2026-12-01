@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
+import { Keyboard } from 'lucide-react';
 import './legado.css';
 import { legadoProjectionFeed } from './legadoClient';
 import { LegadoEngine } from './legadoEngine';
@@ -7,6 +8,7 @@ import { LegadoSound } from './legadoSound';
 import { generateRehearsalExpressions, REHEARSAL_SIZES } from './legadoRehearsal';
 
 const POLL_MS = 2500;
+const INTRO_MS = 2200; // duración MÍNIMA de la apertura (logo + barra), aunque cargue antes
 
 // Tamaño del mensaje revelado según su longitud (los cortos impactan grande; los
 // largos se achican y envuelven, sin desbordar nunca el ancho de la pantalla).
@@ -34,8 +36,13 @@ export function LegadoProyeccion() {
   const [reveal, setReveal] = useState({ on: false, message: '', signature: '' });
   const [stats, setStats] = useState({ total: 0, featured: 0, revealed: null, black: false, compose: false });
   const [clean, setClean] = useState(false);
-  const [help, setHelp] = useState(true);
+  const [help, setHelp] = useState(false); // por defecto minimizado en el ícono de teclado
   const [muted, setMuted] = useState(false);
+  const [intro, setIntro] = useState(true);        // pantalla de apertura (logo + barra)
+  const [introOut, setIntroOut] = useState(false); // fade-out del intro
+  const introRef = useRef(true);
+  const introPlayedRef = useRef(false);            // la apertura ya sonó en este intro
+  const introT1 = useRef(0); const introT2 = useRef(0);
 
   // ── Motor + sonido ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -131,10 +138,58 @@ export function LegadoProyeccion() {
     engineRef.current?.setExpressions(list);
   }, []);
 
+  // El SONIDO DE APERTURA (swell cálido) arranca desde la pantalla de carga. Una sola
+  // vez por intro. El audio sólo suena tras un gesto (política de autoplay): en el
+  // reinicio por tecla ya está desbloqueado; en la carga fría suena apenas el operador
+  // toca algo mientras el intro sigue visible.
+  const playOpeningForIntro = useCallback(() => {
+    if (introPlayedRef.current) return;
+    const s = soundRef.current;
+    if (!s || !s._unlocked) return;
+    introPlayedRef.current = true;
+    try { s.opening(); } catch { /* noop */ }
+  }, []);
+
+  const scheduleEndIntro = useCallback(() => {
+    clearTimeout(introT1.current); clearTimeout(introT2.current);
+    introT1.current = setTimeout(() => setIntroOut(true), INTRO_MS);
+    introT2.current = setTimeout(() => { setIntro(false); introRef.current = false; }, INTRO_MS + 520);
+  }, []);
+
+  // Reinicio (tecla 0): vuelve a mostrar la apertura (logo + barra, mín. ~2,2 s),
+  // suena la apertura y reforma la cruz detrás; al terminar el intro se revela.
+  const startIntro = useCallback(() => {
+    introPlayedRef.current = false;
+    introRef.current = true;
+    setIntroOut(false);
+    setIntro(true);
+    engineRef.current?.reform();
+    setTimeout(() => playOpeningForIntro(), 120); // audio ya desbloqueado (fue por tecla)
+    scheduleEndIntro();
+  }, [playOpeningForIntro, scheduleEndIntro]);
+
+  // Desbloquea el audio en el primer gesto; si el intro sigue visible, arranca la apertura.
+  const ensureAudio = useCallback(() => {
+    const s = soundRef.current;
+    if (!s) return;
+    const was = s._unlocked;
+    s.unlock();
+    if (!was && s._unlocked && introRef.current) {
+      setTimeout(() => playOpeningForIntro(), 300); // respiro para decodificar el buffer
+    }
+  }, [playOpeningForIntro]);
+
+  // Intro inicial al cargar/recargar la proyección (duración mínima garantizada).
+  useEffect(() => {
+    introRef.current = true;
+    scheduleEndIntro();
+    return () => { clearTimeout(introT1.current); clearTimeout(introT2.current); };
+  }, [scheduleEndIntro]);
+
   // ── Teclado del operador ────────────────────────────────────────────────────
   useEffect(() => {
     const onKey = (e) => {
-      soundRef.current?.unlock();
+      ensureAudio();
       const eng = engineRef.current;
       if (!eng) return;
       const k = e.key;
@@ -153,7 +208,7 @@ export function LegadoProyeccion() {
         case 'c': case 'C': setClean((v) => !v); break;
         case 'h': case 'H': setHelp((v) => !v); break;
         case 'm': case 'M': setMuted(soundRef.current?.toggleMute() ?? false); break;
-        case '0': eng.reform(); break;
+        case '0': startIntro(); break;
         case 'Enter': toggleFullscreen(); break;
         case 'a': case 'A':
           if (isRehearsal) {
@@ -176,10 +231,10 @@ export function LegadoProyeccion() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [isRehearsal, loadRehearsal, toggleFullscreen]);
+  }, [isRehearsal, loadRehearsal, toggleFullscreen, ensureAudio, startIntro]);
 
   const onCanvasClick = (e) => {
-    soundRef.current?.unlock();
+    ensureAudio();
     const rect = canvasRef.current.getBoundingClientRect();
     engineRef.current?.pickAt(e.clientX - rect.left, e.clientY - rect.top);
   };
@@ -190,6 +245,17 @@ export function LegadoProyeccion() {
 
       {isRehearsal && <div className="lg-badge-rehearsal">● Modo ensayo · {stats.total} luces</div>}
 
+      {/* Pantalla de APERTURA: logo + barra que se llena (mín. ~2,2 s). El sonido de
+          apertura arranca desde acá. Cubre la formación de la cruz y hace fade al revelarla. */}
+      {intro && (
+        <div className={`lg-proy-msg lg-intro${introOut ? ' lg-intro-out' : ''}`}>
+          <div>
+            <img src="/legado-logo-horizontal.png" className="lg-proy-logo" alt="LEGADO 2026" draggable="false" />
+            <div className="lg-progress"><div className="lg-progress-fill" /></div>
+          </div>
+        </div>
+      )}
+
       {/* Revelación cinematográfica del mensaje seleccionado. El tamaño se ajusta
           por longitud para que ningún mensaje (hasta 90 caracteres) se desborde. */}
       <div className={`lg-reveal${reveal.on ? ' lg-on' : ''}`} aria-hidden={!reveal.on}>
@@ -199,13 +265,25 @@ export function LegadoProyeccion() {
 
       {/* Mensajes de estado */}
       {status === 'loading' && !isRehearsal && (
-        <div className="lg-proy-msg"><div><h2 className="lg-grad-text">LEGADO 2026</h2><p>Conectando…</p></div></div>
+        <div className="lg-proy-msg"><div>
+          <img src="/legado-logo-horizontal.png" className="lg-proy-logo" alt="LEGADO 2026" draggable="false" />
+          <div className="lg-progress"><div className="lg-progress-bar" /></div>
+          <p>Conectando…</p>
+        </div></div>
       )}
       {status === 'badslug' && (
-        <div className="lg-proy-msg"><div><h2 className="lg-grad-text">Proyección no disponible</h2><p>El enlace de proyección no es válido. Pedí el enlace actualizado desde el panel de Eventos.</p></div></div>
+        <div className="lg-proy-msg"><div>
+          <img src="/legado-logo-horizontal.png" className="lg-proy-logo" alt="LEGADO 2026" draggable="false" />
+          <h2 className="lg-grad-text" style={{ fontSize: 'clamp(22px, 3.2vw, 36px)' }}>Proyección no disponible</h2>
+          <p>El enlace de proyección no es válido. Pedí el enlace actualizado desde el panel de Eventos.</p>
+        </div></div>
       )}
       {status === 'ok' && stats.total === 0 && !isRehearsal && (
-        <div className="lg-proy-msg"><div><h2 className="lg-grad-text">LEGADO 2026</h2><p>Esperando los primeros legados…</p></div></div>
+        <div className="lg-proy-msg"><div>
+          <img src="/legado-logo-horizontal.png" className="lg-proy-logo" alt="LEGADO 2026" draggable="false" />
+          <div className="lg-progress"><div className="lg-progress-bar" /></div>
+          <p>Esperando los primeros legados…</p>
+        </div></div>
       )}
 
       {/* HUD del operador */}
@@ -217,17 +295,30 @@ export function LegadoProyeccion() {
         <span>{muted ? '🔇' : '🔊'}</span>
       </div>
 
-      {/* Ayuda de teclado */}
-      <div className={`lg-help${clean ? ' lg-off' : ''}`}>
-        <h4>Comandos</h4>
-        <div>
-          <kbd>Espacio</kbd> azar · <kbd>←</kbd><kbd>→</kbd> recorrer · <kbd>F</kbd> destacadas<br />
-          <kbd>Esc</kbd> volver a la cruz · <kbd>K</kbd> composición final<br />
-          <kbd>B</kbd> pantalla negra · <kbd>0</kbd> reiniciar · <kbd>C</kbd> pantalla limpia<br />
-          <kbd>M</kbd> sonido · <kbd>H</kbd> ocultar ayuda · <kbd>Enter</kbd> pantalla completa
-          {isRehearsal && <><br /><kbd>1</kbd>-<kbd>7</kbd> cantidad · <kbd>A</kbd> sumar · <kbd>D</kbd> quitar</>}
+      {/* Ayuda de teclado: minimizada por defecto en un ícono; se abre al tocarlo o con H */}
+      {!clean && (
+        <button
+          type="button"
+          className={`lg-help-toggle${help ? ' lg-active' : ''}`}
+          onClick={() => setHelp((v) => !v)}
+          title="Comandos del teclado (H)"
+          aria-label="Mostrar u ocultar los comandos del teclado"
+        >
+          <Keyboard size={20} />
+        </button>
+      )}
+      {help && !clean && (
+        <div className="lg-help">
+          <h4>Comandos</h4>
+          <div>
+            <kbd>Espacio</kbd> azar · <kbd>←</kbd><kbd>→</kbd> recorrer · <kbd>F</kbd> destacadas<br />
+            <kbd>Esc</kbd> volver a la cruz · <kbd>K</kbd> composición final<br />
+            <kbd>B</kbd> pantalla negra · <kbd>0</kbd> reiniciar · <kbd>C</kbd> pantalla limpia<br />
+            <kbd>M</kbd> sonido · <kbd>H</kbd> ocultar comandos · <kbd>Enter</kbd> pantalla completa
+            {isRehearsal && <><br /><kbd>1</kbd>-<kbd>7</kbd> cantidad · <kbd>A</kbd> sumar · <kbd>D</kbd> quitar</>}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   );
 }

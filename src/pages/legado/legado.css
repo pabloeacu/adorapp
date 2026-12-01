@@ -56,6 +56,8 @@
   font-size: clamp(48px, 16vw, 86px); margin: 0;
 }
 .lg-word small { display: block; font-size: 0.3em; letter-spacing: 0.5em; font-weight: 700; margin-top: 10px; color: var(--lg-dim); -webkit-text-fill-color: var(--lg-dim); }
+/* Logo oficial de LEGADO 2026 (imagen, reemplaza al texto). Glow sutil sobre el negro. */
+.lg-logo { display: block; width: min(78vw, 330px); height: auto; margin: 0 auto; filter: drop-shadow(0 8px 34px rgba(255,120,30,0.22)); user-select: none; -webkit-user-drag: none; }
 .lg-prompt {
   text-align: center; font-size: clamp(17px, 4.6vw, 20px); line-height: 1.5;
   color: var(--lg-text); margin: 26px 4px 20px; font-weight: 500;
@@ -78,7 +80,55 @@
 .lg-label { font-size: 12px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--lg-faint); margin: 2px 0 -6px 4px; }
 
 .lg-consent { display: flex; gap: 10px; align-items: flex-start; font-size: 13px; color: var(--lg-dim); line-height: 1.45; padding: 2px 4px; cursor: pointer; }
-.lg-consent input { margin-top: 2px; width: 18px; height: 18px; accent-color: var(--lg-orange); flex-shrink: 0; }
+/* Checkbox propio: el reset global de index.css pone appearance:none en TODO
+   input, así que accent-color no pinta nada → sin esto, la caja queda vacía
+   aunque esté tildada. Dibujamos el tilde nosotros (alcance SOLO .lg-root). */
+.lg-consent input[type="checkbox"] {
+  -webkit-appearance: none; appearance: none;
+  flex-shrink: 0; cursor: pointer;
+  width: 22px; height: 22px; min-height: 22px;
+  margin: 1px 0 0; padding: 0;
+  border: 1.5px solid rgba(255,180,90,0.55);
+  border-radius: 7px;
+  background: rgba(255,255,255,0.05);
+  display: grid; place-content: center;
+  transition: background .15s ease, border-color .15s ease;
+}
+.lg-consent input[type="checkbox"]::before {
+  content: ""; width: 6px; height: 11px; margin-top: -2px;
+  border: solid #1a0d00; border-width: 0 2.5px 2.5px 0;
+  transform: rotate(45deg) scale(0); transform-origin: center;
+  transition: transform .15s cubic-bezier(.2,.9,.3,1.4);
+}
+.lg-consent input[type="checkbox"]:checked { background: var(--lg-orange); border-color: var(--lg-orange); }
+.lg-consent input[type="checkbox"]:checked::before { transform: rotate(45deg) scale(1); }
+.lg-consent input[type="checkbox"]:focus-visible { outline: 2px solid var(--lg-orange); outline-offset: 2px; }
+
+/* Checkbox del panel de moderación (pastores) — DORADO. Mismo motivo que el del
+   participante: el reset global appearance:none de index.css anula accent-color,
+   así que la caja queda vacía al tildarse. Dibujamos el tilde nosotros. NO está
+   scopeado a .lg-root porque el panel vive dentro de la app (clase utilitaria). */
+.lg-check {
+  -webkit-appearance: none; appearance: none;
+  flex-shrink: 0; cursor: pointer;
+  width: 18px; height: 18px; min-height: 18px;
+  margin: 0; padding: 0;
+  border: 1.5px solid rgba(212,175,55,0.55);
+  border-radius: 5px;
+  background: rgba(255,255,255,0.04);
+  display: grid; place-content: center;
+  vertical-align: middle;
+  transition: background .15s ease, border-color .15s ease;
+}
+.lg-check::before {
+  content: ""; width: 5px; height: 9px; margin-top: -2px;
+  border: solid #1a1200; border-width: 0 2px 2px 0;
+  transform: rotate(45deg) scale(0); transform-origin: center;
+  transition: transform .15s cubic-bezier(.2,.9,.3,1.4);
+}
+.lg-check:checked { background: #d4af37; border-color: #d4af37; }
+.lg-check:checked::before { transform: rotate(45deg) scale(1); }
+.lg-check:focus-visible { outline: 2px solid #d4af37; outline-offset: 2px; }
 
 .lg-btn {
   width: 100%; border: none; border-radius: 16px; padding: 17px 20px;
@@ -106,11 +156,12 @@
 
 /* Overlay de revelación de un mensaje */
 .lg-reveal {
-  position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%);
+  position: absolute; left: 50%; top: 50%;
+  transform: translate(-50%, -50%) scale(0.9);
   width: min(86vw, 1100px); text-align: center; pointer-events: none; z-index: 5;
-  opacity: 0; transition: opacity .6s ease;
+  opacity: 0; transition: opacity .55s ease, transform .55s cubic-bezier(.2,.8,.3,1);
 }
-.lg-reveal.lg-on { opacity: 1; }
+.lg-reveal.lg-on { opacity: 1; transform: translate(-50%, -50%) scale(1); }
 .lg-reveal-msg { font-weight: 800; line-height: 1.15; letter-spacing: -0.01em; text-shadow: 0 2px 40px rgba(0,0,0,0.6); overflow-wrap: anywhere; text-wrap: balance; }
 .lg-reveal-sig { margin-top: 22px; font-family: 'Caveat', cursive; font-size: clamp(24px, 4vw, 46px); color: var(--lg-gold); }
 .lg-reveal-sig::before { content: '— '; }
@@ -126,13 +177,40 @@
 .lg-badge-rehearsal { position: absolute; top: 16px; left: 50%; transform: translateX(-50%); z-index: 7; background: var(--lg-red); color: #fff; font-weight: 800; font-size: 13px; letter-spacing: 2px; text-transform: uppercase; padding: 6px 18px; border-radius: 999px; box-shadow: 0 4px 20px rgba(255,46,63,0.5); }
 
 .lg-help {
-  position: absolute; right: 18px; bottom: 16px; z-index: 6; max-width: 320px;
+  position: absolute; right: 18px; bottom: 70px; z-index: 6; max-width: 320px;
   background: rgba(0,0,0,0.6); border: 1px solid rgba(255,180,90,0.2); border-radius: 12px;
-  padding: 14px 16px; font-size: 13px; color: var(--lg-dim); line-height: 1.7; transition: opacity .3s ease; backdrop-filter: blur(6px);
+  padding: 14px 16px; font-size: 13px; color: var(--lg-dim); line-height: 1.7; backdrop-filter: blur(6px);
+  animation: lg-help-in .22s ease;
 }
+@keyframes lg-help-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: translateY(0); } }
 .lg-help.lg-off { opacity: 0; pointer-events: none; }
 .lg-help kbd { background: rgba(255,255,255,0.1); border: 1px solid rgba(255,255,255,0.18); border-radius: 5px; padding: 1px 7px; font-family: inherit; color: var(--lg-text); font-size: 12px; }
 .lg-help h4 { margin: 0 0 8px; color: var(--lg-gold); font-size: 13px; letter-spacing: 1px; text-transform: uppercase; }
+
+/* Botón flotante que muestra/oculta los comandos (minimizado por defecto). */
+.lg-help-toggle {
+  position: absolute; right: 18px; bottom: 16px; z-index: 7;
+  width: 44px; height: 44px; display: grid; place-items: center;
+  border-radius: 12px; cursor: pointer; color: var(--lg-gold);
+  background: rgba(0,0,0,0.55); border: 1px solid rgba(255,180,90,0.25);
+  backdrop-filter: blur(6px); transition: color .2s ease, border-color .2s ease, background .2s ease;
+}
+.lg-help-toggle:hover, .lg-help-toggle.lg-active { color: #fff; border-color: rgba(255,180,90,0.55); background: rgba(0,0,0,0.72); }
+.lg-help-toggle:focus-visible { outline: 2px solid var(--lg-gold); outline-offset: 2px; }
+
+/* Logo + barra de progreso en la pantalla de carga de la proyección. */
+.lg-proy-logo { display: block; width: min(62vw, 440px); height: auto; margin: 0 auto 6px; filter: drop-shadow(0 8px 44px rgba(255,120,30,0.28)); user-select: none; -webkit-user-drag: none; }
+.lg-progress { width: min(60vw, 300px); height: 4px; border-radius: 999px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 24px auto 20px; position: relative; }
+.lg-progress-bar { position: absolute; top: 0; bottom: 0; left: 0; width: 38%; border-radius: 999px; background: var(--lg-grad); animation: lg-progress-slide 1.35s cubic-bezier(.4,0,.2,1) infinite; }
+@keyframes lg-progress-slide { 0% { transform: translateX(-130%); } 100% { transform: translateX(360%); } }
+/* Barra determinada que se LLENA en ~2,2 s (intro de apertura, se luce). */
+.lg-progress-fill { position: absolute; top: 0; bottom: 0; left: 0; width: 0; border-radius: 999px; background: var(--lg-grad); animation: lg-progress-fill 2.2s cubic-bezier(.4,0,.2,1) forwards; }
+@keyframes lg-progress-fill { from { width: 0; } to { width: 100%; } }
+
+/* Pantalla de APERTURA (intro): cubre el lienzo en negro con el logo + barra, al
+   menos ~2,2 s aunque los datos ya estén, y hace fade al revelar la cruz detrás. */
+.lg-intro { background: #000; z-index: 8; opacity: 1; transition: opacity .5s ease; }
+.lg-intro.lg-intro-out { opacity: 0; }
 
 .lg-proy-msg { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; z-index: 4; padding: 24px; }
 .lg-proy-msg div { max-width: 600px; }
@@ -141,4 +219,9 @@
 
 @media (prefers-reduced-motion: reduce) {
   .lg-success-glow { animation: none; }
+  .lg-progress-bar { animation: none; width: 100%; opacity: 0.55; }
+  .lg-progress-fill { animation: none; width: 100%; }
+  .lg-help { animation: none; }
+  .lg-intro { transition: none; }
+  .lg-reveal { transition: opacity .2s ease; }
 }
