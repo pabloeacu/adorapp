@@ -28,6 +28,11 @@ const lazyPage = (importer, name) =>
 // arranque (auth/stores/realtime/boot). No afecta a la app ni a la PWA.
 const EventApp = lazyPage(() => import('./pages/thechosen/EventApp'), 'EventApp');
 
+// Isla pública de LEGADO 2026 (congreso de jóvenes). MISMO mecanismo aislado que
+// The Chosen: se monta por el early-return de App() cuando la ruta es /legado/*,
+// SIN pasar por el arranque (auth/stores/realtime/boot). Subsistema TEMPORAL.
+const LegadoApp = lazyPage(() => import('./pages/legado/LegadoApp'), 'LegadoApp');
+
 const Login = lazyPage(() => import('./pages/Login'), 'Login');
 const RecuperarContrasena = lazyPage(() => import('./pages/RecuperarContrasena'), 'RecuperarContrasena');
 const RestablecerContrasena = lazyPage(() => import('./pages/RestablecerContrasena'), 'RestablecerContrasena');
@@ -219,6 +224,13 @@ function App() {
     return (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#000000' }} />}>
         <Tutorial />
+      </Suspense>
+    );
+  }
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/legado')) {
+    return (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a0806' }} />}>
+        <LegadoApp />
       </Suspense>
     );
   }

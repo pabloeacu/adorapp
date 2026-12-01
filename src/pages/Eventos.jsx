@@ -12,6 +12,7 @@ import { PageLoader } from '../components/ui/PageLoader';
 import { isChunkLoadError, recoverFromStaleChunk } from '../lib/chunkRecovery';
 import logoAvivamiento from '../assets/thechosen/logo-avivamiento.png';
 import logoCaf from '../assets/thechosen/logo-caf-white.png';
+import { LegadoPanel } from '../components/legado/LegadoPanel';
 
 const SLUG = 'thechosen';
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -46,6 +47,7 @@ export function Eventos() {
   const [staffBusy, setStaffBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(null); // 'pdf' | 'xlsx'
+  const [tab, setTab] = useState('thechosen');       // 'thechosen' | 'legado'
 
   const load = useCallback(async () => {
     const [{ data: evData }, { data: rows }] = await Promise.all([
@@ -224,8 +226,37 @@ export function Eventos() {
 
   if (loading) return <PageLoader />;
 
+  const tabBar = (
+    <div className="flex gap-2 mb-5">
+      <button
+        type="button"
+        onClick={() => setTab('thechosen')}
+        className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${tab === 'thechosen' ? 'bg-gold-500/20 text-gold-200 ring-1 ring-gold-500/40' : 'text-gray-400 hover:text-gray-200'}`}
+      >
+        The Chosen
+      </button>
+      <button
+        type="button"
+        onClick={() => setTab('legado')}
+        className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${tab === 'legado' ? 'bg-gold-500/20 text-gold-200 ring-1 ring-gold-500/40' : 'text-gray-400 hover:text-gray-200'}`}
+      >
+        LEGADO 2026
+      </button>
+    </div>
+  );
+
+  if (tab === 'legado') {
+    return (
+      <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
+        {tabBar}
+        <LegadoPanel />
+      </div>
+    );
+  }
+
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
+      {tabBar}
       <div className="flex items-center gap-3 mb-5">
         <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-800 ring-1 ring-gold-500/25">
           <Ticket className="h-5 w-5 text-gold-300" />
