@@ -8,7 +8,30 @@ import { Card } from '../ui/Card';
 import { Button } from '../ui/Button';
 import { matchesSearch } from '../../lib/searchText';
 import { isChunkLoadError, recoverFromStaleChunk } from '../../lib/chunkRecovery';
+import { buildRecuerdoPdf } from './legadoPdf';
 import '../../pages/legado/legado.css'; // reusa el checkbox dorado .lg-check (accent-color no anda por el reset global)
+
+// Carga una imagen mismo-origen y la devuelve como data URI PNG (addImage de jsPDF es
+// más confiable con data URI que con un <img>). Devuelve null si falla.
+function loadLogoDataUri(src) {
+  return new Promise((resolve) => {
+    try {
+      const im = new Image();
+      im.onload = () => {
+        try {
+          const cv = document.createElement('canvas');
+          cv.width = im.naturalWidth; cv.height = im.naturalHeight;
+          const ctx = cv.getContext('2d');
+          if (!ctx) { resolve(null); return; }
+          ctx.drawImage(im, 0, 0);
+          resolve(cv.toDataURL('image/png'));
+        } catch { resolve(null); }
+      };
+      im.onerror = () => resolve(null);
+      im.src = src;
+    } catch { resolve(null); }
+  });
+}
 
 const TZ = 'America/Argentina/Buenos_Aires';
 const fmt = (iso) => {
@@ -217,28 +240,10 @@ export function LegadoPanel() {
     if (exporting) return; setExporting('pdf');
     try {
       const { jsPDF } = await import('jspdf');
-      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
-      const W = doc.internal.pageSize.getWidth();
-      const H = doc.internal.pageSize.getHeight();
-      doc.setFillColor(10, 8, 6); doc.rect(0, 0, W, H, 'F');
-      doc.setTextColor(255, 196, 90); doc.setFont('helvetica', 'bold'); doc.setFontSize(34);
-      doc.text('LEGADO 2026', W / 2, 120, { align: 'center' });
-      doc.setFontSize(13); doc.setTextColor(200, 180, 140);
-      doc.text('Los legados de nuestros jóvenes · Avivamiento Jóvenes · CAF', W / 2, 146, { align: 'center' });
       const approved = rows.filter((r) => r.status === 'approved').sort((a, b) => new Date(a.created_at) - new Date(b.created_at));
-      doc.setTextColor(180, 165, 140); doc.setFontSize(11);
-      doc.text(`${approved.length} legados proyectados`, W / 2, 168, { align: 'center' });
-      let y = 210; const mx = 54;
-      doc.setFontSize(12);
-      approved.forEach((r) => {
-        const lines = doc.splitTextToSize(r.message + (r.signature ? `  — ${r.signature}` : ''), W - mx * 2);
-        const blockH = lines.length * 16 + 10;
-        if (y + blockH > H - 50) { doc.addPage(); doc.setFillColor(10, 8, 6); doc.rect(0, 0, W, H, 'F'); y = 60; }
-        doc.setTextColor(243, 236, 220); doc.setFont('helvetica', 'normal');
-        doc.text(lines, mx, y);
-        doc.setDrawColor(60, 48, 24); doc.line(mx, y + blockH - 8, W - mx, y + blockH - 8);
-        y += blockH;
-      });
+      const logoDataUri = await loadLogoDataUri('/legado-logo-horizontal.png');
+      const doc = new jsPDF({ unit: 'pt', format: 'a4' });
+      buildRecuerdoPdf(doc, approved, { logoDataUri });
       doc.save('LEGADO-2026-recuerdo.pdf');
     } catch (err) {
       if (isChunkLoadError(err) && recoverFromStaleChunk()) return;
