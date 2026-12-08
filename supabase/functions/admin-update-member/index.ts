@@ -160,7 +160,15 @@ Deno.serve(async (req: Request) => {
     const deactivate = db.active === false;
     try {
       await admin.auth.admin.updateUserById(target.user_id, { ban_duration: deactivate ? "876000h" : "none" });
-      if (deactivate) { try { await admin.rpc("revoke_user_sessions", { p_user_id: target.user_id }); } catch (_) { /* no bloquea */ } }
+      if (deactivate) {
+        try { await admin.rpc("revoke_user_sessions", { p_user_id: target.user_id }); } catch (_) { /* no bloquea */ }
+        // Blindaje silencioso: al desactivar, borrar su suscripción push. El fan-out de
+        // send-push YA filtra a los inactivos; esto elimina además el registro para que la
+        // defensa no dependa de un único filtro (defensa en profundidad). No avisa a nadie:
+        // el único efecto colateral es recalcular el flag interno member_activity.notifications_on
+        // (trigger sync_member_notifications_flag → sin push, sin mail). Best-effort.
+        try { await admin.from("push_subscriptions").delete().eq("member_id", memberId); } catch (_) { /* no bloquea */ }
+      }
       banned = deactivate;
     } catch (_) { /* no bloquea */ }
   }
