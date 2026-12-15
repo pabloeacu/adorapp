@@ -28,10 +28,11 @@ const lazyPage = (importer, name) =>
 // arranque (auth/stores/realtime/boot). No afecta a la app ni a la PWA.
 const EventApp = lazyPage(() => import('./pages/thechosen/EventApp'), 'EventApp');
 
-// Isla pública de LEGADO 2026 (congreso de jóvenes). MISMO mecanismo aislado que
-// The Chosen: se monta por el early-return de App() cuando la ruta es /legado/*,
-// SIN pasar por el arranque (auth/stores/realtime/boot). Subsistema TEMPORAL.
-const LegadoApp = lazyPage(() => import('./pages/legado/LegadoApp'), 'LegadoApp');
+// Isla pública de PREMIOS #AdoraMultinido (encuentro de fin de año de las 3 áreas).
+// MISMO mecanismo aislado que The Chosen: se monta por el early-return de App()
+// cuando la ruta es /premios/*, SIN pasar por el arranque (auth/stores/realtime/boot).
+// Subsistema TEMPORAL y removible (ver docs/premios/TEARDOWN.sql).
+const PremiosApp = lazyPage(() => import('./pages/premios/PremiosApp'), 'PremiosApp');
 
 const Login = lazyPage(() => import('./pages/Login'), 'Login');
 const RecuperarContrasena = lazyPage(() => import('./pages/RecuperarContrasena'), 'RecuperarContrasena');
@@ -227,10 +228,10 @@ function App() {
       </Suspense>
     );
   }
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/legado')) {
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/premios')) {
     return (
-      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a0806' }} />}>
-        <LegadoApp />
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#09070c' }} />}>
+        <PremiosApp />
       </Suspense>
     );
   }
