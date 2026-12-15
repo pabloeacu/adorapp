@@ -94,8 +94,8 @@ export function PremiosPanel() {
     state === 'open' ? 'Votación abierta.' : state === 'closed' ? 'Votación cerrada.' : state === 'revealed' ? '¡A revelar! Usá la pantalla.' : 'Actualizado.');
   const showOnScreen = (id) => rpc('premios_set_active_category', { p_id: id }, 'Puesta en la pantalla.');
   const resetVotes = async (id) => {
-    if (!window.confirm('¿Borrar TODOS los votos de esta consigna? No se puede deshacer.')) return;
-    rpc('premios_reset_category_votes', { p_id: id }, 'Votos reiniciados.');
+    if (!window.confirm('¿Reiniciar esta consigna? Se borran todos sus votos y vuelve a “por abrir”, como si no se hubiera abierto. No se puede deshacer.')) return;
+    rpc('premios_reset_category_votes', { p_id: id }, 'Consigna reiniciada: volvió a “por abrir”.');
   };
   const delCategory = async (id) => {
     if (!window.confirm('¿Eliminar esta consigna y sus votos?')) return;
@@ -279,7 +279,7 @@ export function PremiosPanel() {
                 {(c.state === 'closed' || c.state === 'revealed') && <Button variant="secondary" onClick={() => setState(c.id, 'open')} disabled={busy}><RotateCcw className="h-4 w-4 mr-1" />Reabrir</Button>}
                 {!onScreen && <Button variant="ghost" onClick={() => showOnScreen(c.id)} disabled={busy} title="Mostrar en la pantalla"><Monitor className="h-4 w-4" /></Button>}
                 <span className="ml-auto flex items-center gap-1">
-                  <button type="button" onClick={() => resetVotes(c.id)} disabled={busy} title="Reiniciar votos" className="p-2 rounded-lg text-gray-400 hover:bg-neutral-700"><RotateCcw className="h-4 w-4" /></button>
+                  <button type="button" onClick={() => resetVotes(c.id)} disabled={busy} title="Reiniciar (vuelve a “por abrir”)" className="p-2 rounded-lg text-gray-400 hover:bg-neutral-700"><RotateCcw className="h-4 w-4" /></button>
                   <button type="button" onClick={() => delCategory(c.id)} disabled={busy} title="Eliminar" className="p-2 rounded-lg text-rose-400 hover:bg-rose-500/15"><Trash2 className="h-4 w-4" /></button>
                 </span>
               </div>
