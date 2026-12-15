@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import { Keyboard } from 'lucide-react';
 import './premios.css';
@@ -7,6 +7,7 @@ import { PremiosEngine } from './premiosEngine';
 import { PremiosSound } from './premiosSound';
 import { generateRehearsalFeed, REHEARSAL_SEEDS } from './premiosRehearsal';
 import { getInitials } from '../../lib/initials';
+import { qrSvg } from '../../lib/qr';
 
 const POLL_MS = 2500;
 const INTRO_MS = 2200;
@@ -53,11 +54,14 @@ export function PremiosProyeccion() {
   const [intro, setIntro] = useState(true);
   const [introOut, setIntroOut] = useState(false);
   const [audioReady, setAudioReady] = useState(false);
+  const [openStep, setOpenStep] = useState('qr'); // paso local de la consigna ABIERTA: 'qr' (placa) → 'count' (resultados)
   const introRef = useRef(true);
   const introPlayedRef = useRef(false);
   const introT1 = useRef(0); const introT2 = useRef(0);
   const suspenseT = useRef(0);
   const activeIdRef = useRef(null);
+  const stepIdRef = useRef(null);
+  const stepStateRef = useRef(null);
   const seedRef = useRef(rehearsalSeed);
 
   const active = feed?.active || null;
@@ -70,6 +74,24 @@ export function PremiosProyeccion() {
     if (w && (w.adoracion || w.multimedia || w.sonido)) return w;
     return active.buckets || { adoracion: [], multimedia: [], sonido: [] };
   }, [active]);
+
+  // ── Placa del QR (paso 1): la gente escanea y vota cuando la consigna está ABIERTA.
+  // El slug de la consigna (para la URL de voto) sale del parámetro de la URL (pantalla
+  // por consigna) o se resuelve por active.id en el feed (pantalla maestra). Sin backend.
+  const activeSlug = useMemo(() => {
+    const id = active?.id;
+    if (!id) return null;
+    const found = feed?.categories?.find((c) => c.id === id);
+    return found?.slug || cat || null;
+  }, [active, feed, cat]);
+  const canQr = !!active && active.state === 'open' && !isRehearsal;
+  const showQrPlate = canQr && openStep === 'qr' && !!activeSlug;
+  // SVG del QR de la URL de voto de la consigna activa (derivación pura; qrSvg es sync).
+  const qrSvgStr = useMemo(() => {
+    if (!activeSlug) return '';
+    try { return qrSvg(`${window.location.origin}/premios/c/${activeSlug}`, { fg: '#09070c', bg: '#ffffff', margin: 3 }); }
+    catch { return ''; }
+  }, [activeSlug]);
 
   // ── Motor + sonido ─────────────────────────────────────────────────────────
   useEffect(() => {
@@ -116,6 +138,26 @@ export function PremiosProyeccion() {
       setRevealIdx(0); setRevealPhase('idle');
     }
   }, [active, revealIdx]);
+
+  // Paso local de la consigna abierta: nueva consigna → placa QR; reapertura (volver a
+  // 'open' desde otro estado) → placa QR; 'count' se recuerda por consigna (refresh sano).
+  // useLayoutEffect (no useEffect): corre antes del paint → al refrescar una consigna que
+  // ya estaba en resultados, no parpadea un frame de la placa QR antes de mostrar las barras.
+  useLayoutEffect(() => {
+    const id = active?.id || null;
+    const st = active?.state || null;
+    if (id !== stepIdRef.current) {
+      let saved = 'qr';
+      try { if (id) saved = localStorage.getItem(`premios_proj_step_${id}`) || 'qr'; } catch { /* noop */ }
+      setOpenStep(saved === 'count' ? 'count' : 'qr');
+      stepIdRef.current = id; stepStateRef.current = st; return;
+    }
+    if (st === 'open' && stepStateRef.current && stepStateRef.current !== 'open') {
+      setOpenStep('qr');
+      try { if (id) localStorage.removeItem(`premios_proj_step_${id}`); } catch { /* noop */ }
+    }
+    stepStateRef.current = st;
+  }, [active]);
 
   // Prefetch de las fotos de los ganadores (para que el slam no las descargue en vivo).
   useEffect(() => {
@@ -204,6 +246,25 @@ export function PremiosProyeccion() {
 
   const backToColumns = useCallback(() => { clearTimeout(suspenseT.current); setRevealIdx(0); setRevealPhase('idle'); }, []);
 
+  // Paso local QR↔resultados (persistido por consigna; no toca la base).
+  const setStep = useCallback((v) => {
+    setOpenStep(v);
+    try {
+      const id = activeIdRef.current;
+      if (id) { if (v === 'count') localStorage.setItem(`premios_proj_step_${id}`, 'count'); else localStorage.removeItem(`premios_proj_step_${id}`); }
+    } catch { /* noop */ }
+  }, []);
+  // Avanzar: en consigna ABIERTA pasa de la placa QR a los resultados; si no, avanza el reveal.
+  const onForward = useCallback(() => {
+    if (canQr && openStep === 'qr' && activeSlug) { setStep('count'); return; }
+    advance();
+  }, [canQr, openStep, activeSlug, setStep, advance]);
+  // Volver: en consigna ABIERTA vuelve de los resultados a la placa QR; si no, vuelve a las barras.
+  const onBack = useCallback(() => {
+    if (canQr && openStep === 'count') { setStep('qr'); return; }
+    backToColumns();
+  }, [canQr, openStep, setStep, backToColumns]);
+
   const loadRehearsal = useCallback((seed) => {
     seedRef.current = seed; backToColumns(); setFeed(generateRehearsalFeed(seed));
   }, [backToColumns]);
@@ -215,8 +276,8 @@ export function PremiosProyeccion() {
       const k = e.key;
       if (isRehearsal && k >= '1' && k <= '5') { e.preventDefault(); loadRehearsal(REHEARSAL_SEEDS[parseInt(k, 10) - 1]); return; }
       switch (k) {
-        case ' ': case 'ArrowRight': e.preventDefault(); advance(); break;
-        case 'Escape': case 'Backspace': e.preventDefault(); backToColumns(); break;
+        case ' ': case 'ArrowRight': e.preventDefault(); onForward(); break;
+        case 'Escape': case 'ArrowLeft': case 'Backspace': e.preventDefault(); onBack(); break;
         case 'c': case 'C': setClean((v) => !v); break;
         case 'h': case 'H': setHelp((v) => !v); break;
         case 'm': case 'M': setMuted(soundRef.current?.toggleMute() ?? false); break;
@@ -226,7 +287,7 @@ export function PremiosProyeccion() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [advance, backToColumns, ensureAudio, isRehearsal, loadRehearsal, toggleFullscreen]);
+  }, [onForward, onBack, ensureAudio, isRehearsal, loadRehearsal, toggleFullscreen]);
 
   // ── Datos de la revelación actual ───────────────────────────────────────────
   const revArea = revealIdx >= 1 && revealIdx <= REVEAL.length ? REVEAL[revealIdx - 1] : null;
@@ -291,8 +352,28 @@ export function PremiosProyeccion() {
         </div></div>
       )}
 
-      {/* Columnas (visibles cuando hay consigna activa) */}
-      {active && (
+      {/* Placa del QR — paso 1: la gente escanea y vota (consigna ABIERTA) */}
+      {showQrPlate && (
+        <div className="pr-qr-plate">
+          <div className="pr-qr-inner">
+            <div className="pr-proy-eyebrow">Premios · #AdoraMultiNido</div>
+            <h1 className="pr-qr-consigna pr-grad-text pr-swoosh">{active.name}</h1>
+            <div className="pr-qr-instruction">Escaneá el código y votá desde tu celular</div>
+            <div className="pr-qr-card">
+              {qrSvgStr
+                ? <img className="pr-qr-img" src={`data:image/svg+xml;charset=utf-8,${encodeURIComponent(qrSvgStr)}`} alt="Código QR para votar" draggable="false" />
+                : <div className="pr-qr-img pr-qr-loading" />}
+            </div>
+            <div className="pr-qr-url">{`${window.location.host}/premios/c/${activeSlug}`}</div>
+            {(active.voters || 0) > 0 && (
+              <div className="pr-qr-voters">{active.voters} {active.voters === 1 ? 'persona ya votó' : 'personas ya votaron'}</div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Columnas (visibles cuando hay consigna activa y no está la placa QR) */}
+      {active && !showQrPlate && (
         <div className="pr-safe" aria-hidden={revealOn}>
           <div className="pr-proy-head">
             <div className="pr-proy-eyebrow">Premios · #AdoraMultiNido</div>
@@ -368,6 +449,7 @@ export function PremiosProyeccion() {
       <div className={`pr-hud${clean ? ' pr-off' : ''}`}>
         {active ? <span>Consigna <b>{active.name}</b></span> : <span>Sin consigna activa</span>}
         {active && <span>Estado <b>{active.state === 'revealed' ? 'revelando' : active.state === 'open' ? 'votando' : active.state}</b></span>}
+        {canQr && <span>Pantalla <b>{openStep === 'qr' ? 'QR' : 'Resultados'}</b></span>}
         {canReveal && <span>Reveal <b>{Math.min(revealIdx, REVEAL.length)}/3</b></span>}
         <span>{muted ? '🔇' : '🔊'}</span>
       </div>
@@ -381,12 +463,13 @@ export function PremiosProyeccion() {
         <div className="pr-help">
           <h4>Comandos</h4>
           <div>
-            <kbd>Espacio</kbd>/<kbd>→</kbd> revelar (Multimedia → Sonido → Adoración)<br />
-            <kbd>Esc</kbd> volver a las barras · <kbd>M</kbd> sonido<br />
+            <kbd>Espacio</kbd>/<kbd>→</kbd> avanzar: QR → resultados → revelar<br />
+            <kbd>Esc</kbd>/<kbd>←</kbd> volver · <kbd>M</kbd> sonido<br />
             <kbd>C</kbd> pantalla limpia · <kbd>H</kbd> ocultar comandos · <kbd>Enter</kbd> pantalla completa
             {isRehearsal && <><br /><kbd>1</kbd>-<kbd>5</kbd> variantes de ensayo</>}
           </div>
-          {!canReveal && active && <div style={{ marginTop: 8, color: 'var(--pr-faint)' }}>El reveal se habilita cuando el pastor toca “Revelar” en el panel.</div>}
+          {showQrPlate && <div style={{ marginTop: 8, color: 'var(--pr-gold)' }}>La gente escanea el QR y vota. Cuando ya votaron, <kbd>Espacio</kbd> pasa a los resultados.</div>}
+          {!canReveal && active && !showQrPlate && <div style={{ marginTop: 8, color: 'var(--pr-faint)' }}>El reveal se habilita cuando el pastor toca “Revelar” en el panel.</div>}
         </div>
       )}
     </div>
