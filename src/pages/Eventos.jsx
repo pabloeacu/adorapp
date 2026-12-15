@@ -12,7 +12,7 @@ import { PageLoader } from '../components/ui/PageLoader';
 import { isChunkLoadError, recoverFromStaleChunk } from '../lib/chunkRecovery';
 import logoAvivamiento from '../assets/thechosen/logo-avivamiento.png';
 import logoCaf from '../assets/thechosen/logo-caf-white.png';
-import { LegadoPanel } from '../components/legado/LegadoPanel';
+import { PremiosPanel } from '../components/premios/PremiosPanel';
 
 const SLUG = 'thechosen';
 const TZ = 'America/Argentina/Buenos_Aires';
@@ -47,7 +47,7 @@ export function Eventos() {
   const [staffBusy, setStaffBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(null); // 'pdf' | 'xlsx'
-  const [tab, setTab] = useState('thechosen');       // 'thechosen' | 'legado'
+  const [tab, setTab] = useState('thechosen');       // 'thechosen' | 'premios'
 
   const load = useCallback(async () => {
     const [{ data: evData }, { data: rows }] = await Promise.all([
@@ -237,19 +237,19 @@ export function Eventos() {
       </button>
       <button
         type="button"
-        onClick={() => setTab('legado')}
-        className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${tab === 'legado' ? 'bg-gold-500/20 text-gold-200 ring-1 ring-gold-500/40' : 'text-gray-400 hover:text-gray-200'}`}
+        onClick={() => setTab('premios')}
+        className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${tab === 'premios' ? 'bg-gold-500/20 text-gold-200 ring-1 ring-gold-500/40' : 'text-gray-400 hover:text-gray-200'}`}
       >
-        LEGADO 2026
+        Premios
       </button>
     </div>
   );
 
-  if (tab === 'legado') {
+  if (tab === 'premios') {
     return (
       <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
         {tabBar}
-        <LegadoPanel />
+        <PremiosPanel />
       </div>
     );
   }
