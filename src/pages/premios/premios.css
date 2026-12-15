@@ -191,6 +191,27 @@
 .pr-reveal-empty { font-family: var(--pr-serif); font-style: italic; font-size: clamp(22px, 3.4vw, 44px); font-weight: 700; color: var(--pr-faint); margin-top: 18px; }
 .pr-reveal-double { display: inline-flex; gap: 10px; align-items: center; justify-content: center; margin-bottom: 10px; }
 
+/* Placa del QR — paso 1 de la proyección: la gente escanea y vota (consigna ABIERTA).
+   z-5: sobre las columnas (z-2), bajo el reveal (z-6), HUD (z-7), intro (z-8) y el aviso
+   de sonido (z-9). Puro agregado: no cambia conteo ni revelación. */
+.pr-qr-plate {
+  position: absolute; inset: 0; z-index: 5;
+  display: grid; place-items: center; text-align: center;
+  padding: clamp(18px, 3vw, 44px);
+  background: radial-gradient(1200px 900px at 50% 42%, rgba(20,14,8,0.86), rgba(7,5,10,0.95));
+  animation: pr-qr-in .45s ease;
+}
+@keyframes pr-qr-in { from { opacity: 0; } to { opacity: 1; } }
+.pr-qr-inner { display: flex; flex-direction: column; align-items: center; text-align: center; gap: clamp(10px, 1.6vh, 20px); max-width: min(92vw, 900px); }
+.pr-qr-consigna { font-family: var(--pr-serif); font-weight: 800; font-size: clamp(30px, 5vw, 66px); line-height: 1.05; margin: 6px 0 0; text-wrap: balance; overflow-wrap: anywhere; }
+.pr-qr-instruction { font-size: clamp(15px, 1.9vw, 25px); color: var(--pr-dim); }
+.pr-qr-card { background: #fff; border-radius: clamp(16px, 2vw, 26px); padding: clamp(14px, 1.7vw, 24px); box-shadow: 0 24px 80px rgba(0,0,0,0.55), 0 0 0 1px rgba(255,210,74,0.3); }
+/* Acotado por alto (vmin = alto en apaisada): en 4K llega a 720px para escanear desde el fondo. */
+.pr-qr-img { display: block; width: clamp(260px, 40vmin, 720px); height: clamp(260px, 40vmin, 720px); }
+.pr-qr-loading { background: #efefef; border-radius: 8px; }
+.pr-qr-url { font-variant-numeric: tabular-nums; letter-spacing: 1px; font-size: clamp(13px, 1.4vw, 19px); color: var(--pr-gold-soft); }
+.pr-qr-voters { font-size: clamp(12px, 1.2vw, 16px); color: var(--pr-dim); }
+
 /* Intro / estado / HUD / ayuda */
 .pr-center { position: absolute; inset: 0; display: grid; place-items: center; text-align: center; z-index: 4; padding: 24px; }
 .pr-center > div { max-width: 680px; }
@@ -224,7 +245,7 @@
 .pr-help-toggle:focus-visible { outline: 2px solid var(--pr-gold); outline-offset: 2px; }
 
 @media (prefers-reduced-motion: reduce) {
-  .pr-success-glow, .pr-help, .pr-audio-hint { animation: none; }
+  .pr-success-glow, .pr-help, .pr-audio-hint, .pr-qr-plate { animation: none; }
   .pr-progress-bar, .pr-progress-fill { animation: none; width: 100%; }
   .pr-intro, .pr-reveal, .pr-reveal-inner, .pr-bar-fill, .pr-sheet { transition: none; animation: none; }
 }
