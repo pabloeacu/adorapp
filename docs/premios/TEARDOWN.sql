@@ -20,6 +20,7 @@ DROP FUNCTION IF EXISTS public.premios_nominees_feed() CASCADE;
 DROP FUNCTION IF EXISTS public.premios_public_state(text) CASCADE;
 DROP FUNCTION IF EXISTS public.premios_submit(jsonb) CASCADE;
 DROP FUNCTION IF EXISTS public.premios_my_votes(text, text) CASCADE;
+DROP FUNCTION IF EXISTS public.premios_projection_feed(text, text) CASCADE;
 DROP FUNCTION IF EXISTS public.premios_projection_feed(text) CASCADE;
 DROP FUNCTION IF EXISTS public.premios_set_phase(text) CASCADE;
 DROP FUNCTION IF EXISTS public.premios_upsert_category(jsonb) CASCADE;

@@ -42,7 +42,7 @@ export function PremiosVote() {
   const [done, setDone] = useState(false);
   const searchRef = useRef(null);
 
-  useEffect(() => { document.title = 'Premios #AdoraMultinido'; }, []);
+  useEffect(() => { document.title = 'Premios #AdoraMultiNido'; }, []);
 
   // Carga (y recarga por "Reintentar"). Rehidrata los 3 casilleros con el voto REAL
   // del dispositivo (premios_my_votes): como el envío manda siempre las 3 áreas
@@ -105,13 +105,13 @@ export function PremiosVote() {
 
   // ── Pantallas de estado ─────────────────────────────────────────────────────
   if (loading) {
-    return <Shell><div className="pr-screen"><div className="pr-eyebrow">Premios · #AdoraMultinido</div><p>Cargando…</p></div></Shell>;
+    return <Shell><div className="pr-screen"><div className="pr-eyebrow">Premios · #AdoraMultiNido</div><p>Cargando…</p></div></Shell>;
   }
   if (loadError) {
-    return <Shell><div className="pr-screen"><div className="pr-eyebrow">#AdoraMultinido</div><h2 className="pr-grad-text">No pudimos cargar</h2><p>Puede ser la conexión. Probá de nuevo en un momento.</p><button type="button" className="pr-btn" style={{ maxWidth: 240 }} onClick={load}>Reintentar</button></div></Shell>;
+    return <Shell><div className="pr-screen"><div className="pr-eyebrow">#AdoraMultiNido</div><h2 className="pr-grad-text">No pudimos cargar</h2><p>Puede ser la conexión. Probá de nuevo en un momento.</p><button type="button" className="pr-btn" style={{ maxWidth: 240 }} onClick={load}>Reintentar</button></div></Shell>;
   }
   if (phase === 'disabled') {
-    return <Shell><div className="pr-screen"><div className="pr-eyebrow">#AdoraMultinido</div><h2 className="pr-grad-text">Todavía no empezamos</h2><p>Los premios abrirán en un ratito. Volvé a escanear el QR cuando el pastor lo indique.</p></div></Shell>;
+    return <Shell><div className="pr-screen"><div className="pr-eyebrow">#AdoraMultiNido</div><h2 className="pr-grad-text">Todavía no empezamos</h2><p>Los premios abrirán en un ratito. Volvé a escanear el QR cuando el pastor lo indique.</p></div></Shell>;
   }
   if (phase === 'finished') {
     return <Shell><div className="pr-screen"><h2 className="pr-grad-text">¡Gracias por votar!</h2><p>La votación terminó. Mirá la pantalla gigante para los ganadores. 🏆</p></div></Shell>;
@@ -147,8 +147,8 @@ export function PremiosVote() {
     <div className="pr-root">
       <div className="pr-vote">
         <div className="pr-stage">
-          <div className="pr-eyebrow">Premios · #AdoraMultinido</div>
-          <div className="pr-consigna pr-grad-text">{cat.name}</div>
+          <div className="pr-eyebrow">Premios · #AdoraMultiNido</div>
+          <div className="pr-consigna pr-grad-text pr-swoosh">{cat.name}</div>
           {cat.subtitle && <div className="pr-sub">{cat.subtitle}</div>}
           <p className="pr-hint">Elegí hasta <b style={{ color: 'var(--pr-gold)' }}>una persona por área</b>. Podés votar en 1, 2 o las 3. Si alguien está en dos áreas, aparece en las dos.</p>
 

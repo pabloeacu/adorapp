@@ -66,6 +66,8 @@ export function PremiosPanel() {
   const phase = settings?.phase || 'disabled';
   const projectionLink = settings?.projection_slug ? `${window.location.origin}/premios/proyeccion/${settings.projection_slug}` : '';
   const voteLink = (slug) => `${window.location.origin}/premios/c/${slug}`;
+  // Pantalla pública FIJA en una consigna (una por premio).
+  const catProjectionLink = (slug) => (settings?.projection_slug ? `${window.location.origin}/premios/proyeccion/${settings.projection_slug}/${slug}` : '');
   const activeId = settings?.active_category_id || null;
 
   const rpc = async (fn, args, okMsg, errMsg) => {
@@ -154,7 +156,7 @@ export function PremiosPanel() {
       <div className="flex items-center gap-3">
         <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-800 ring-1 ring-gold-500/25"><Trophy className="h-5 w-5 text-gold-300" /></span>
         <div>
-          <h1 className="text-xl font-bold text-gray-100">Premios · #AdoraMultinido</h1>
+          <h1 className="text-xl font-bold text-gray-100">Premios · #AdoraMultiNido</h1>
           <p className="text-sm text-gray-400">Entrega de premios por área (Adoración · Multimedia · Sonido)</p>
         </div>
       </div>
@@ -252,6 +254,13 @@ export function PremiosPanel() {
                     <code className="text-gray-400 break-all">{voteLink(c.slug)}</code>
                     <button type="button" onClick={() => copy(voteLink(c.slug), 'Enlace de voto')} className="text-gray-400 hover:text-gold-300"><Copy className="h-3.5 w-3.5" /></button>
                     <button type="button" onClick={() => toggleQr(c.slug)} className="text-gray-400 hover:text-gold-300 flex items-center gap-1"><QrCode className="h-3.5 w-3.5" />{qrFor === c.slug ? 'ocultar QR' : 'QR'}</button>
+                  </div>
+                  <div className="mt-1.5 flex items-center gap-2 flex-wrap text-xs">
+                    <MonitorPlay className="h-3.5 w-3.5 text-gold-300" />
+                    <span className="text-gray-500">Pantalla:</span>
+                    <code className="text-gray-400 break-all">{catProjectionLink(c.slug)}</code>
+                    <button type="button" onClick={() => copy(catProjectionLink(c.slug), 'Pantalla de la consigna')} className="text-gray-400 hover:text-gold-300"><Copy className="h-3.5 w-3.5" /></button>
+                    <a href={catProjectionLink(c.slug)} target="_blank" rel="noreferrer" className="text-gray-400 hover:text-gold-300"><ExternalLink className="h-3.5 w-3.5" /></a>
                   </div>
                   {qrFor === c.slug && qrSvgStr && (
                     <div className="flex flex-col items-center gap-2 py-3">

@@ -349,18 +349,23 @@ REVOKE ALL ON FUNCTION public.premios_my_votes(text, text) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.premios_my_votes(text, text) TO anon, authenticated, service_role;
 
 -- ─────────────────────────────────────────────────────────────────────────────
--- 7) RPC premios_projection_feed(slug) — pantalla gigante. 3 buckets por área.
---    anon. Valida el slug SECRETO. En 'revealed' devuelve el snapshot CONGELADO.
+-- 7) RPC premios_projection_feed(slug, cat_slug?) — pantalla gigante. 3 buckets por
+--    área. anon. Valida el slug SECRETO. En 'revealed' devuelve el snapshot CONGELADO.
+--    p_cat_slug opcional: si viene, la pantalla queda FIJA en ESA consigna (una URL
+--    de proyección por premio); sin él, sigue la consigna "activa" del panel (maestra).
+--    [Actualizada a prod como migración 'premios_projection_feed_per_consigna'.]
 -- ─────────────────────────────────────────────────────────────────────────────
-CREATE OR REPLACE FUNCTION public.premios_projection_feed(p_slug text)
+DROP FUNCTION IF EXISTS public.premios_projection_feed(text);
+CREATE OR REPLACE FUNCTION public.premios_projection_feed(p_slug text, p_cat_slug text DEFAULT NULL)
 RETURNS jsonb LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path TO 'public','pg_temp'
 AS $fn$
 DECLARE
-  v_set   public.premios_settings%ROWTYPE;
-  v_cat   public.premios_categories%ROWTYPE;
-  v_cats  jsonb;
+  v_set    public.premios_settings%ROWTYPE;
+  v_cat    public.premios_categories%ROWTYPE;
+  v_cats   jsonb;
   v_active jsonb := NULL;
   v_voters int := 0;
+  v_pin    text := nullif(public._premios_clean(p_cat_slug, 80), '');
 BEGIN
   SELECT * INTO v_set FROM public.premios_settings WHERE id = 1;
   IF NOT FOUND OR v_set.projection_slug IS DISTINCT FROM p_slug THEN
@@ -368,12 +373,14 @@ BEGIN
   END IF;
 
   SELECT coalesce(jsonb_agg(jsonb_build_object(
-           'id', c.id, 'name', c.name, 'subtitle', c.subtitle, 'state', c.state, 'sortOrder', c.sort_order
+           'id', c.id, 'name', c.name, 'subtitle', c.subtitle, 'state', c.state, 'sortOrder', c.sort_order, 'slug', c.slug
          ) ORDER BY c.sort_order, c.created_at), '[]'::jsonb)
     INTO v_cats FROM public.premios_categories c;
 
-  IF v_set.active_category_id IS NOT NULL THEN
-    SELECT * INTO v_cat FROM public.premios_categories WHERE id = v_set.active_category_id;
+  IF v_pin IS NOT NULL THEN
+    SELECT * INTO v_cat FROM public.premios_categories WHERE slug = v_pin;       -- pantalla POR consigna (fija)
+  ELSIF v_set.active_category_id IS NOT NULL THEN
+    SELECT * INTO v_cat FROM public.premios_categories WHERE id = v_set.active_category_id;  -- pantalla maestra (sigue la activa)
   END IF;
 
   IF v_cat.id IS NOT NULL THEN
@@ -390,11 +397,11 @@ BEGIN
   END IF;
 
   RETURN jsonb_build_object('ok', true, 'phase', v_set.phase, 'title', v_set.title,
-                            'categories', v_cats, 'active', v_active);
+                            'categories', v_cats, 'active', v_active, 'pinned', (v_pin IS NOT NULL));
 END;
 $fn$;
-REVOKE ALL ON FUNCTION public.premios_projection_feed(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION public.premios_projection_feed(text) TO anon, authenticated, service_role;
+REVOKE ALL ON FUNCTION public.premios_projection_feed(text, text) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.premios_projection_feed(text, text) TO anon, authenticated, service_role;
 
 -- ─────────────────────────────────────────────────────────────────────────────
 -- 8) CONTROL DEL EVENTO (SOLO pastor). gate COALESCE(is_pastor(), false) (#71/#106).

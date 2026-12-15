@@ -1,4 +1,4 @@
-// PREMIOS #AdoraMultinido — efectos de sonido de la proyección (gala de premios).
+// PREMIOS #AdoraMultiNido — efectos de sonido de la proyección (gala de premios).
 // Audio REAL de ElevenLabs servido mismo-origen desde /public (CSP connect-src 'self'
 // lo permite; fetch + decode en el AudioContext). Si un archivo falla, cae con gracia
 // al respaldo SINTETIZADO (Web Audio) → nunca queda mudo. El AudioContext NACE del

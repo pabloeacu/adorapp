@@ -1,4 +1,4 @@
-// Cliente RPC de la isla PREMIOS #AdoraMultinido. Usa el cliente público de Supabase
+// Cliente RPC de la isla PREMIOS #AdoraMultiNido. Usa el cliente público de Supabase
 // (anon): las páginas públicas NO bootean la app ni requieren sesión. Toda lectura/
 // escritura pública pasa por RPC SECURITY DEFINER (premios_nominees_feed /
 // premios_public_state / premios_submit / premios_projection_feed).
@@ -72,11 +72,15 @@ export async function premiosSubmit({ slug, fp, votes }) {
   return data; // { ok:true, set:N }
 }
 
-export async function premiosProjectionFeed(slug) {
-  const { data, error } = await supabase.rpc('premios_projection_feed', { p_slug: slug });
+// cat (opcional) = slug de consigna: fija la pantalla en ESA consigna (una proyección
+// por premio). Sin cat, sigue la consigna activa del panel (pantalla maestra).
+export async function premiosProjectionFeed(slug, cat) {
+  const args = { p_slug: slug };
+  if (cat) args.p_cat_slug = cat;
+  const { data, error } = await supabase.rpc('premios_projection_feed', args);
   // Error del cliente = red caída/timeout/5xx (NO "slug inválido"): transitorio →
   // la proyección mantiene lo último y reintenta. El slug inválido llega como
   // { ok:false } EN LOS DATOS (sin error).
   if (error) return { ok: false, transient: true };
-  return data; // { ok, phase, title, categories, active:{...buckets, winners} }
+  return data; // { ok, phase, title, categories, active:{...buckets, winners}, pinned }
 }

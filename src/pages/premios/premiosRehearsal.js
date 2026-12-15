@@ -38,7 +38,7 @@ export function generateRehearsalFeed(seed = 1) {
     adoracion: ado, multimedia: mm, sonido: son,
   };
   return {
-    ok: true, phase: 'live', title: 'Premios #AdoraMultinido',
+    ok: true, phase: 'live', title: 'Premios #AdoraMultiNido',
     categories: [{ id: 'rh', name: 'Consigna de ensayo', state: 'revealed', sortOrder: 1 }],
     active: {
       id: 'rh', name: 'Consigna de ensayo', subtitle: 'modo ensayo',

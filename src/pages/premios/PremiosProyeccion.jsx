@@ -19,10 +19,12 @@ const COLS = [
   { slug: 'sonido', label: 'Sonido', logo: '/area-sonido.png', limit: 6 },
 ];
 // Orden del REVEAL: la mayoría (Adoración) CIERRA, para el clímax y el aplauso más fuerte.
+// Confeti DORADO parejo en las 3 áreas (sin color hinche; los logos distinguen).
+const GOLD_CONFETTI = ['#ffe9b0', '#ffd24a', '#ff8a1e', '#ffffff'];
 const REVEAL = [
-  { slug: 'multimedia', label: 'Multimedia', logo: '/area-multimedia.png', areaCls: 'pr-reveal-area-mm', colors: ['#4ad8ff', '#2a9fd6', '#ffffff'] },
-  { slug: 'sonido', label: 'Sonido', logo: '/area-sonido.png', areaCls: 'pr-reveal-area-son', colors: ['#c98bff', '#8b5cf6', '#ffffff'] },
-  { slug: 'adoracion', label: 'Adoración', logo: '/adoracion-caf-logo.png', areaCls: 'pr-reveal-area-ado', colors: ['#ffd24a', '#ff8a1e', '#ffffff'] },
+  { slug: 'multimedia', label: 'Multimedia', logo: '/area-multimedia.png', areaCls: 'pr-reveal-area-mm', colors: GOLD_CONFETTI },
+  { slug: 'sonido', label: 'Sonido', logo: '/area-sonido.png', areaCls: 'pr-reveal-area-son', colors: GOLD_CONFETTI },
+  { slug: 'adoracion', label: 'Adoración', logo: '/adoracion-caf-logo.png', areaCls: 'pr-reveal-area-ado', colors: GOLD_CONFETTI },
 ];
 
 function Medallon({ nominee, cls, iniCls }) {
@@ -31,7 +33,7 @@ function Medallon({ nominee, cls, iniCls }) {
 }
 
 export function PremiosProyeccion() {
-  const { slug } = useParams();
+  const { slug, cat } = useParams();
   const [params] = useSearchParams();
   const rehearsalSeed = params.get('ensayo') ? Math.max(1, parseInt(params.get('ensayo'), 10) || 1) : 0;
   const isRehearsal = rehearsalSeed > 0;
@@ -50,6 +52,7 @@ export function PremiosProyeccion() {
   const [muted, setMuted] = useState(false);
   const [intro, setIntro] = useState(true);
   const [introOut, setIntroOut] = useState(false);
+  const [audioReady, setAudioReady] = useState(false);
   const introRef = useRef(true);
   const introPlayedRef = useRef(false);
   const introT1 = useRef(0); const introT2 = useRef(0);
@@ -87,7 +90,7 @@ export function PremiosProyeccion() {
     let alive = true; let timer = 0;
     const tick = async () => {
       try {
-        const res = await premiosProjectionFeed(slug);
+        const res = await premiosProjectionFeed(slug, cat);
         if (!alive) return;
         if (res && res.transient) { timer = window.setTimeout(tick, POLL_MS); return; }
         if (!res || res.ok === false) { setStatus('badslug'); return; }
@@ -98,7 +101,7 @@ export function PremiosProyeccion() {
     };
     tick();
     return () => { alive = false; clearTimeout(timer); };
-  }, [slug, isRehearsal]);
+  }, [slug, cat, isRehearsal]);
 
   // Si cambia la categoría activa o se reabre (sale de 'revealed'), cortar el reveal.
   useEffect(() => {
@@ -161,6 +164,7 @@ export function PremiosProyeccion() {
   const ensureAudio = useCallback(() => {
     const s = soundRef.current; if (!s) return;
     const was = s._unlocked; s.unlock();
+    if (s._unlocked) setAudioReady(true);
     if (!was && s._unlocked && introRef.current) setTimeout(() => playOpeningForIntro(), 300);
   }, [playOpeningForIntro]);
 
@@ -246,13 +250,18 @@ export function PremiosProyeccion() {
       <canvas ref={canvasRef} className="pr-canvas" />
 
       {isRehearsal && <div className="pr-badge-rehearsal">● Modo ensayo</div>}
+      {!audioReady && (
+        <button type="button" className="pr-audio-hint" onClick={ensureAudio} aria-label="Activar sonido">
+          🔊 Tocá para activar el sonido
+        </button>
+      )}
 
       {/* Intro */}
       {intro && (
         <div className={`pr-center pr-intro${introOut ? ' pr-intro-out' : ''}`}>
           <div>
-            <div className="pr-proy-eyebrow">#AdoraMultinido</div>
-            <h2 className="pr-grad-text" style={{ fontSize: 'clamp(34px, 6vw, 78px)', margin: '6px 0 0' }}>Premios</h2>
+            <div className="pr-proy-eyebrow">Entrega de premios</div>
+            <div className="pr-brandline pr-grad-text">#AdoraMultiNido</div>
             <div className="pr-progress"><div className="pr-progress-fill" /></div>
           </div>
         </div>
@@ -261,7 +270,7 @@ export function PremiosProyeccion() {
       {/* Estados */}
       {status === 'loading' && !isRehearsal && (
         <div className="pr-center"><div>
-          <div className="pr-proy-eyebrow">#AdoraMultinido</div>
+          <div className="pr-proy-eyebrow">#AdoraMultiNido</div>
           <h2 className="pr-grad-text">Premios</h2>
           <div className="pr-progress"><div className="pr-progress-bar" /></div>
           <p>Conectando…</p>
@@ -275,9 +284,10 @@ export function PremiosProyeccion() {
       )}
       {status === 'ok' && !active && !isRehearsal && (
         <div className="pr-center"><div>
-          <div className="pr-proy-eyebrow">#AdoraMultinido</div>
-          <h2 className="pr-grad-text">Premios</h2>
+          <div className="pr-proy-eyebrow">Entrega de premios</div>
+          <div className="pr-brandline pr-grad-text">#AdoraMultiNido</div>
           <p>Esperando que arranque la próxima consigna…</p>
+          <p className="pr-verse">“Amaos los unos a los otros con amor fraternal; en cuanto a honra, prefiriéndoos los unos a los otros.”<cite>Romanos 12:10</cite></p>
         </div></div>
       )}
 
@@ -285,8 +295,8 @@ export function PremiosProyeccion() {
       {active && (
         <div className="pr-safe" aria-hidden={revealOn}>
           <div className="pr-proy-head">
-            <div className="pr-proy-eyebrow">Premios · #AdoraMultinido</div>
-            <h1 className="pr-proy-consigna">{active.name}</h1>
+            <div className="pr-proy-eyebrow">Premios · #AdoraMultiNido</div>
+            <h1 className="pr-proy-consigna pr-swoosh">{active.name}</h1>
             <div className="pr-proy-voters">{active.voters || 0} {(active.voters || 0) === 1 ? 'persona votó' : 'personas votaron'}</div>
           </div>
           <div className="pr-cols">
