@@ -34,6 +34,11 @@ const EventApp = lazyPage(() => import('./pages/thechosen/EventApp'), 'EventApp'
 // Subsistema TEMPORAL y removible (ver docs/premios/TEARDOWN.sql).
 const PremiosApp = lazyPage(() => import('./pages/premios/PremiosApp'), 'PremiosApp');
 
+// MOTOR DE EVENTOS reutilizable (genérico, por slug). MISMO mecanismo aislado: se monta por
+// el early-return de App() cuando la ruta es /evento/*, SIN pasar por el arranque
+// (auth/stores/realtime/boot). Cada evento se configura desde el panel y vive en /evento/<slug>.
+const EventoApp = lazyPage(() => import('./pages/evento/EventoApp'), 'EventoApp');
+
 const Login = lazyPage(() => import('./pages/Login'), 'Login');
 const RecuperarContrasena = lazyPage(() => import('./pages/RecuperarContrasena'), 'RecuperarContrasena');
 const RestablecerContrasena = lazyPage(() => import('./pages/RestablecerContrasena'), 'RestablecerContrasena');
@@ -232,6 +237,14 @@ function App() {
     return (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#09070c' }} />}>
         <PremiosApp />
+      </Suspense>
+    );
+  }
+  if (typeof window !== 'undefined'
+      && (window.location.pathname === '/evento' || window.location.pathname.startsWith('/evento/'))) {
+    return (
+      <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a0806' }} />}>
+        <EventoApp />
       </Suspense>
     );
   }
