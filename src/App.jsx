@@ -240,7 +240,8 @@ function App() {
       </Suspense>
     );
   }
-  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/evento')) {
+  if (typeof window !== 'undefined'
+      && (window.location.pathname === '/evento' || window.location.pathname.startsWith('/evento/'))) {
     return (
       <Suspense fallback={<div style={{ minHeight: '100vh', background: '#0a0806' }} />}>
         <EventoApp />
