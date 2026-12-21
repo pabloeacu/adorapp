@@ -204,7 +204,7 @@ export function EventoLandingView({ config, slug, registrationOpen = true, previ
     <div className="evt" style={themeVars}>
       {cfg.bg.image ? (
         <div aria-hidden="true" style={{
-          position: 'fixed', inset: 0, zIndex: 0, pointerEvents: 'none',
+          position: 'absolute', inset: 0, zIndex: 0, pointerEvents: 'none',
           backgroundImage: `linear-gradient(rgba(0,0,0,${cfg.bg.overlay}),rgba(0,0,0,${cfg.bg.overlay})), url(${JSON.stringify(cfg.bg.image)})`,
           backgroundSize: 'cover', backgroundPosition: 'center',
         }} />

@@ -2,7 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   Ticket, Users, RefreshCw, Search, CheckCircle2, Clock,
   Mail, Download, Lock, Unlock, Send, Pencil, X, QrCode, ChevronDown, ChevronRight,
-  ScanLine, Copy, Power, Link2, FileText,
+  ScanLine, Copy, Power, Link2, FileText, Plus, Settings, Trash2, ExternalLink,
 } from 'lucide-react';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import { supabase } from '../lib/supabase';
@@ -13,9 +13,10 @@ import { isChunkLoadError, recoverFromStaleChunk } from '../lib/chunkRecovery';
 import logoAvivamiento from '../assets/thechosen/logo-avivamiento.png';
 import logoCaf from '../assets/thechosen/logo-caf-white.png';
 import { PremiosPanel } from '../components/premios/PremiosPanel';
+import { EventEditor } from '../components/eventos/EventEditor';
 
-const SLUG = 'thechosen';
 const TZ = 'America/Argentina/Buenos_Aires';
+const slugFilename = (s, suffix) => `${(s || 'evento').replace(/[^a-z0-9-]/gi, '')}-${suffix}`;
 const fmtDate = (iso) => {
   if (!iso) return '—';
   try { return new Date(iso).toLocaleString('es-AR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit', timeZone: TZ }); }
@@ -34,6 +35,9 @@ const EMAIL_LABEL = { sent: 'Enviado', pending: 'En cola', failed: 'Falló', bou
 export function Eventos() {
   useDocumentTitle('Eventos');
   const [loading, setLoading] = useState(true);
+  const [events, setEvents] = useState([]);
+  const [slug, setSlug] = useState('');
+  const [editing, setEditing] = useState(null); // null | event object | 'new'
   const [ev, setEv] = useState(null);
   const [regs, setRegs] = useState([]);
   const [guestsByReg, setGuestsByReg] = useState({});
@@ -47,15 +51,25 @@ export function Eventos() {
   const [staffBusy, setStaffBusy] = useState(false);
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(null); // 'pdf' | 'xlsx'
-  const [tab, setTab] = useState('thechosen');       // 'thechosen' | 'premios'
+  const [tab, setTab] = useState('entradas');        // 'entradas' | 'premios'
 
-  const load = useCallback(async () => {
-    const [{ data: evData }, { data: rows }] = await Promise.all([
-      supabase.from('event_events').select('*').eq('slug', SLUG).maybeSingle(),
-      supabase.from('event_registrations').select('*').eq('event_slug', SLUG).order('created_at', { ascending: false }),
-    ]);
+  // Carga la lista de eventos + el evento seleccionado (selSlug, o el primero).
+  const load = useCallback(async (selSlug) => {
+    setLoading(true);
+    const { data: evList } = await supabase.from('event_events').select('*').order('created_at', { ascending: false });
+    const list = evList || [];
+    setEvents(list);
+    const use = (selSlug && list.some((e) => e.slug === selSlug)) ? selSlug : (list[0]?.slug || '');
+    setSlug(use);
+    if (!use) {
+      setEv(null); setRegs([]); setGuestsByReg({});
+      setStaff({ loading: false, hasKey: false, enabled: false, key: null });
+      setLoading(false); return;
+    }
+    setEv(list.find((e) => e.slug === use) || null);
+    const { data: rows } = await supabase.from('event_registrations')
+      .select('*').eq('event_slug', use).order('created_at', { ascending: false });
     const regRows = rows || [];
-    setEv(evData || null);
     setRegs(regRows);
     const ids = regRows.map((r) => r.id);
     const gmap = {};
@@ -64,15 +78,15 @@ export function Eventos() {
       (gs || []).forEach((g) => { (gmap[g.registration_id] ||= []).push(g); });
     }
     setGuestsByReg(gmap);
-    const { data: st } = await supabase.rpc('event_staff_status', { p_slug: SLUG });
+    const { data: st } = await supabase.rpc('event_staff_status', { p_slug: use });
     setStaff({ loading: false, hasKey: !!st?.has_key, enabled: !!st?.enabled, key: st?.key || null });
     setLoading(false);
   }, []);
 
-  const staffLink = staff.key ? `${window.location.origin}/thechosen/control?k=${staff.key}` : '';
+  const staffLink = staff.key ? `${window.location.origin}/evento/${slug}/control?k=${staff.key}` : '';
   const genStaffKey = async () => {
     setStaffBusy(true);
-    const { data, error } = await supabase.rpc('event_staff_key_ensure', { p_slug: SLUG });
+    const { data, error } = await supabase.rpc('event_staff_key_ensure', { p_slug: slug });
     setStaffBusy(false);
     if (error || !data?.ok) { flash('No se pudo generar el enlace.'); return; }
     setStaff((s) => ({ ...s, hasKey: true, key: data.key, enabled: !!data.enabled }));
@@ -80,7 +94,7 @@ export function Eventos() {
   const toggleStaff = async () => {
     const next = !staff.enabled;
     setStaffBusy(true);
-    const { data, error } = await supabase.rpc('event_staff_set_enabled', { p_slug: SLUG, p_enabled: next });
+    const { data, error } = await supabase.rpc('event_staff_set_enabled', { p_slug: slug, p_enabled: next });
     setStaffBusy(false);
     if (error || !data?.ok) { flash('No se pudo cambiar el estado.'); return; }
     setStaff((s) => ({ ...s, enabled: next }));
@@ -89,7 +103,7 @@ export function Eventos() {
   const rotateStaffKey = async () => {
     if (!window.confirm('¿Regenerar el enlace? El anterior dejará de funcionar y tendrás que compartir el nuevo con el equipo.')) return;
     setStaffBusy(true);
-    const { data, error } = await supabase.rpc('event_staff_rotate', { p_slug: SLUG });
+    const { data, error } = await supabase.rpc('event_staff_rotate', { p_slug: slug });
     setStaffBusy(false);
     if (error || !data?.ok) { flash('No se pudo regenerar.'); return; }
     setStaff((s) => ({ ...s, hasKey: true, key: data.key }));
@@ -132,11 +146,23 @@ export function Eventos() {
   const toggleOpen = async () => {
     if (!ev) return;
     setBusyId('toggle');
-    const { data, error } = await supabase.rpc('event_set_open', { p_slug: SLUG, p_open: !ev.registration_open });
+    const { data, error } = await supabase.rpc('event_set_open', { p_slug: slug, p_open: !ev.registration_open });
     setBusyId(null);
     if (error || !data?.ok) { flash('No se pudo cambiar el estado.'); return; }
     setEv((e) => ({ ...e, registration_open: !e.registration_open }));
+    setEvents((list) => list.map((x) => (x.slug === slug ? { ...x, registration_open: !x.registration_open } : x)));
     flash(data.open ? 'Inscripciones ABIERTAS.' : 'Inscripciones CERRADAS.');
+  };
+
+  const deleteEvent = async () => {
+    if (!ev) return;
+    if (!window.confirm(`¿Eliminar el evento "${ev.titulo}" y TODAS sus inscripciones? Esta acción no se puede deshacer.`)) return;
+    setBusyId('delete');
+    const { data, error } = await supabase.rpc('event_delete', { p_slug: slug });
+    setBusyId(null);
+    if (error || !data?.ok) { flash('No se pudo eliminar el evento.'); return; }
+    flash('Evento eliminado.');
+    load();
   };
 
   const checkIn = async (r) => {
@@ -199,7 +225,7 @@ export function Eventos() {
         prepareReportImages(),
       ]);
       const blob = await buildEventPdfBlob(ev, regs, guestsByReg, { images });
-      downloadBlob(blob, 'Reporte-The-Chosen-T6.pdf');
+      downloadBlob(blob, slugFilename(slug, 'reporte.pdf'));
     } catch (err) {
       if (isChunkLoadError(err) && recoverFromStaleChunk()) return;
       flash('No se pudo generar el PDF. Probá de nuevo.');
@@ -215,7 +241,7 @@ export function Eventos() {
     try {
       const { buildEventXlsxBlob } = await import('../lib/eventReport');
       const blob = await buildEventXlsxBlob(regs, guestsByReg);
-      downloadBlob(blob, 'Inscriptos-The-Chosen-T6.xlsx');
+      downloadBlob(blob, slugFilename(slug, 'inscriptos.xlsx'));
     } catch (err) {
       if (isChunkLoadError(err) && recoverFromStaleChunk()) return;
       flash('No se pudo generar el Excel. Probá de nuevo.');
@@ -230,10 +256,10 @@ export function Eventos() {
     <div className="flex gap-2 mb-5">
       <button
         type="button"
-        onClick={() => setTab('thechosen')}
-        className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${tab === 'thechosen' ? 'bg-gold-500/20 text-gold-200 ring-1 ring-gold-500/40' : 'text-gray-400 hover:text-gray-200'}`}
+        onClick={() => setTab('entradas')}
+        className={`px-4 py-2 rounded-xl text-sm font-semibold transition ${tab === 'entradas' ? 'bg-gold-500/20 text-gold-200 ring-1 ring-gold-500/40' : 'text-gray-400 hover:text-gray-200'}`}
       >
-        The Chosen
+        Entradas
       </button>
       <button
         type="button"
@@ -254,17 +280,75 @@ export function Eventos() {
     );
   }
 
+  // Editor de un evento (crear o configurar): reemplaza el panel mientras está abierto.
+  if (editing) {
+    return (
+      <div className="max-w-6xl mx-auto px-3 sm:px-4 pb-20">
+        {tabBar}
+        <div className="mb-4">
+          <h1 className="text-xl font-bold text-gray-100">{editing === 'new' ? 'Nuevo evento' : `Configurar · ${editing.titulo}`}</h1>
+          <p className="text-sm text-gray-400">Armá la página pública del evento y mirá el preview en vivo.</p>
+        </div>
+        <EventEditor
+          initialEvent={editing === 'new' ? null : editing}
+          onSaved={(s) => { setEditing(null); load(s); flash('Evento guardado.'); }}
+          onCancel={() => setEditing(null)}
+        />
+      </div>
+    );
+  }
+
+  // Sin eventos todavía: invitación a crear el primero.
+  if (!slug) {
+    return (
+      <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
+        {tabBar}
+        <Card padding="lg" className="text-center">
+          <span className="flex h-12 w-12 mx-auto items-center justify-center rounded-xl bg-neutral-800 ring-1 ring-gold-500/25 mb-3">
+            <Ticket className="h-6 w-6 text-gold-300" />
+          </span>
+          <h2 className="text-lg font-bold text-gray-100 mb-1">Todavía no hay eventos</h2>
+          <p className="text-sm text-gray-400 mb-4">Creá un evento con su página de entradas, QR por correo y control en la puerta.</p>
+          <Button onClick={() => setEditing('new')}><Plus className="h-4 w-4 mr-1" />Crear evento</Button>
+        </Card>
+      </div>
+    );
+  }
+
+  const publicUrl = `${window.location.origin}/evento/${slug}`;
+
   return (
     <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
       {tabBar}
-      <div className="flex items-center gap-3 mb-5">
-        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-800 ring-1 ring-gold-500/25">
+      <div className="flex items-center gap-3 mb-4 flex-wrap">
+        <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-neutral-800 ring-1 ring-gold-500/25 shrink-0">
           <Ticket className="h-5 w-5 text-gold-300" />
         </span>
-        <div>
-          <h1 className="text-xl font-bold text-gray-100">Evento · The Chosen</h1>
-          <p className="text-sm text-gray-400">{ev?.titulo || 'Reservas del evento'}</p>
+        <div className="min-w-0 flex-1">
+          {events.length > 1 ? (
+            <select value={slug} onChange={(e) => load(e.target.value)}
+              className="text-xl font-bold text-gray-100 bg-transparent border-0 focus:outline-none cursor-pointer -ml-0.5">
+              {events.map((e) => <option key={e.slug} value={e.slug} className="bg-neutral-900">{e.titulo}</option>)}
+            </select>
+          ) : (
+            <h1 className="text-xl font-bold text-gray-100 truncate">{ev?.titulo}</h1>
+          )}
+          <p className="text-sm text-gray-400">{ev?.fecha_texto || 'Entradas del evento'}</p>
         </div>
+      </div>
+
+      {/* Acciones del evento */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        <Button onClick={() => setEditing(ev)}><Settings className="h-4 w-4 mr-1" />Configurar</Button>
+        <Button variant="secondary" onClick={() => setEditing('new')}><Plus className="h-4 w-4 mr-1" />Nuevo evento</Button>
+        <a href={publicUrl} target="_blank" rel="noopener noreferrer"
+          className="inline-flex items-center px-3 py-2 rounded-lg bg-neutral-800 text-gray-200 text-sm hover:bg-neutral-700">
+          <ExternalLink className="h-4 w-4 mr-1" />Ver página
+        </a>
+        <button type="button" onClick={deleteEvent} disabled={busyId === 'delete'}
+          className="inline-flex items-center px-3 py-2 rounded-lg text-sm text-gray-500 hover:text-red-400 ml-auto" title="Eliminar evento">
+          <Trash2 className="h-4 w-4" />
+        </button>
       </div>
 
       {/* Conteos */}
@@ -295,7 +379,7 @@ export function Eventos() {
         <Button variant="secondary" onClick={toggleOpen} disabled={busyId === 'toggle'}>
           {ev?.registration_open ? 'Cerrar inscripciones' : 'Abrir inscripciones'}
         </Button>
-        <Button variant="secondary" onClick={load}><RefreshCw className="h-4 w-4 mr-1" />Actualizar</Button>
+        <Button variant="secondary" onClick={() => load(slug)}><RefreshCw className="h-4 w-4 mr-1" />Actualizar</Button>
         <Button variant="secondary" onClick={exportPdf} disabled={!!exporting}>
           <FileText className="h-4 w-4 mr-1" />{exporting === 'pdf' ? 'Generando…' : 'PDF del evento'}
         </Button>
