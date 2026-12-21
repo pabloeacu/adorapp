@@ -52,11 +52,16 @@ export function Eventos() {
   const [copied, setCopied] = useState(false);
   const [exporting, setExporting] = useState(null); // 'pdf' | 'xlsx'
   const [tab, setTab] = useState('entradas');        // 'entradas' | 'premios'
+  const [loadError, setLoadError] = useState(false);
 
   // Carga la lista de eventos + el evento seleccionado (selSlug, o el primero).
   const load = useCallback(async (selSlug) => {
     setLoading(true);
-    const { data: evList } = await supabase.from('event_events').select('*').order('created_at', { ascending: false });
+    const { data: evList, error: evErr } = await supabase.from('event_events').select('*').order('created_at', { ascending: false });
+    // Distinguir "no se pudo cargar" (hipo transitorio) de "no hay eventos": nunca
+    // pisar la vista con lista vacía ante un error → mostrar aviso + reintentar.
+    if (evErr) { setLoadError(true); setLoading(false); return; }
+    setLoadError(false);
     const list = evList || [];
     setEvents(list);
     const use = (selSlug && list.some((e) => e.slug === selSlug)) ? selSlug : (list[0]?.slug || '');
@@ -67,8 +72,9 @@ export function Eventos() {
       setLoading(false); return;
     }
     setEv(list.find((e) => e.slug === use) || null);
-    const { data: rows } = await supabase.from('event_registrations')
+    const { data: rows, error: rErr } = await supabase.from('event_registrations')
       .select('*').eq('event_slug', use).order('created_at', { ascending: false });
+    if (rErr) { setLoadError(true); setLoading(false); return; }
     const regRows = rows || [];
     setRegs(regRows);
     const ids = regRows.map((r) => r.id);
@@ -271,6 +277,25 @@ export function Eventos() {
     </div>
   );
 
+  // El editor va PRIMERO (antes de la pestaña Premios): mientras se configura un
+  // evento, cambiar de pestaña no debe desmontar el editor y descartar el borrador.
+  // Es una vista enfocada, sin tabBar; sale por "Volver"/Guardar.
+  if (editing) {
+    return (
+      <div className="max-w-6xl mx-auto px-3 sm:px-4 pb-20">
+        <div className="mb-4 pt-1">
+          <h1 className="text-xl font-bold text-gray-100">{editing === 'new' ? 'Nuevo evento' : `Configurar · ${editing.titulo}`}</h1>
+          <p className="text-sm text-gray-400">Armá la página pública del evento y mirá el preview en vivo.</p>
+        </div>
+        <EventEditor
+          initialEvent={editing === 'new' ? null : editing}
+          onSaved={(s) => { setEditing(null); load(s); flash('Evento guardado.'); }}
+          onCancel={() => setEditing(null)}
+        />
+      </div>
+    );
+  }
+
   if (tab === 'premios') {
     return (
       <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
@@ -280,20 +305,19 @@ export function Eventos() {
     );
   }
 
-  // Editor de un evento (crear o configurar): reemplaza el panel mientras está abierto.
-  if (editing) {
+  // No se pudo cargar (error transitorio): NO mostrar "no hay eventos" en falso.
+  if (loadError) {
     return (
-      <div className="max-w-6xl mx-auto px-3 sm:px-4 pb-20">
+      <div className="max-w-5xl mx-auto px-3 sm:px-4 pb-20">
         {tabBar}
-        <div className="mb-4">
-          <h1 className="text-xl font-bold text-gray-100">{editing === 'new' ? 'Nuevo evento' : `Configurar · ${editing.titulo}`}</h1>
-          <p className="text-sm text-gray-400">Armá la página pública del evento y mirá el preview en vivo.</p>
-        </div>
-        <EventEditor
-          initialEvent={editing === 'new' ? null : editing}
-          onSaved={(s) => { setEditing(null); load(s); flash('Evento guardado.'); }}
-          onCancel={() => setEditing(null)}
-        />
+        <Card padding="lg" className="text-center">
+          <span className="flex h-12 w-12 mx-auto items-center justify-center rounded-xl bg-neutral-800 ring-1 ring-gold-500/25 mb-3">
+            <RefreshCw className="h-6 w-6 text-gold-300" />
+          </span>
+          <h2 className="text-lg font-bold text-gray-100 mb-1">No pudimos cargar los eventos</h2>
+          <p className="text-sm text-gray-400 mb-4">Puede ser un problema momentáneo de conexión. Tus eventos siguen guardados; probá de nuevo.</p>
+          <Button onClick={() => load(slug)}><RefreshCw className="h-4 w-4 mr-1" />Reintentar</Button>
+        </Card>
       </div>
     );
   }

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useState } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import {
   Image as ImageIcon, Music, Trash2, Loader2, Smartphone, Monitor, Save, X, Upload,
@@ -9,6 +9,9 @@ import {
   mergeEventConfig, DEFAULT_THEME, THEME_PRESETS, FACT_ICONS,
 } from '../../pages/evento/eventConfig';
 import { EventoLandingView } from '../../pages/evento/EventoLanding';
+import { EventoTicketView } from '../../pages/evento/EventoTicket';
+import { qrSvg } from '../../lib/qr';
+import EmailPreview from './EmailPreview';
 import '../../pages/evento/fonts.css';
 import '../../pages/evento/evento.css';
 
@@ -51,7 +54,7 @@ function Section({ title, children }) {
 
 const ACCEPT = { image: 'image/png,image/jpeg,image/webp,image/gif,image/svg+xml', audio: 'audio/mpeg,audio/mp3,audio/ogg,audio/wav' };
 
-function AssetRow({ label, kind, accept, url, onUrl, hint, uploading, onPick }) {
+function AssetRow({ label, kind, accept, url, onUrl, hint, uploading, onPick, canUpload = true }) {
   return (
     <div>
       <label className={labelCls}>{label}</label>
@@ -65,10 +68,10 @@ function AssetRow({ label, kind, accept, url, onUrl, hint, uploading, onPick }) 
             <ImageIcon className="h-4 w-4 text-gray-600" />
           </span>
         )}
-        <label className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-800 text-gray-200 text-xs cursor-pointer hover:bg-neutral-700">
+        <label className={`inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-neutral-800 text-gray-200 text-xs ${canUpload ? 'cursor-pointer hover:bg-neutral-700' : 'opacity-50 cursor-not-allowed pointer-events-none'}`}>
           {uploading === kind ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Upload className="h-3.5 w-3.5" />}
           {url ? 'Cambiar' : 'Subir'}
-          <input type="file" accept={accept} className="hidden"
+          <input type="file" accept={accept} className="hidden" disabled={!canUpload}
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; onPick(kind, f, onUrl); }} />
         </label>
         {url ? (
@@ -91,6 +94,7 @@ export function EventEditor({ initialEvent, onSaved, onCancel }) {
   const [registrationOpen, setRegistrationOpen] = useState(initialEvent ? !!initialEvent.registration_open : true);
   const [config, setConfig] = useState(() => mergeEventConfig(initialEvent?.config));
   const [previewMode, setPreviewMode] = useState('mobile'); // mobile | desktop
+  const [previewView, setPreviewView] = useState('pagina'); // pagina | entrada | correo
   const [uploading, setUploading] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -106,6 +110,9 @@ export function EventEditor({ initialEvent, onSaved, onCancel }) {
 
   const uploadAsset = async (kind, file, onUrl) => {
     if (!file) return;
+    // Frontera real (no solo la UI): sin identificador no se sube, para no dejar
+    // assets huérfanos en una carpeta compartida 'nuevo/' que se pisan entre eventos.
+    if (!(slug || '').trim()) { setError('Poné primero el identificador del evento para subir archivos.'); return; }
     const folder = (slug || '').replace(/[^a-z0-9-]/gi, '').toLowerCase() || 'nuevo';
     const ext = (file.name.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '') || 'bin';
     const path = `${folder}/${kind}-${file.size}-${file.lastModified || 0}.${ext}`;
@@ -120,6 +127,17 @@ export function EventEditor({ initialEvent, onSaved, onCancel }) {
   const previewWidth = previewMode === 'mobile' ? 390 : 760;
 
   const canUpload = !!(slug || '').trim();
+
+  // Datos de ejemplo para previsualizar la ENTRADA y el CORREO con los datos/colores del evento.
+  const sampleTicket = useMemo(() => ({
+    config, titulo: titulo || 'Tu evento', fecha, lugar,
+    nombre: 'María González', personas: config.guests?.allow !== false ? 2 : 1,
+    code: 'AB12CD', status: 'confirmed', checked_in_at: null,
+  }), [config, titulo, fecha, lugar]);
+  const sampleQr = useMemo(
+    () => qrSvg(`${window.location.origin}/evento/${slug || 'preview'}/validar/ejemplo`, { fg: '#0a0806', bg: '#ffffff', margin: 3, ecl: 'M' }),
+    [slug],
+  );
 
   const save = async () => {
     setError('');
@@ -195,15 +213,15 @@ export function EventEditor({ initialEvent, onSaved, onCancel }) {
         </Section>
 
         <Section title="Imágenes y música">
-          <AssetRow label="Imagen principal (hero)" kind="hero" uploading={uploading} onPick={uploadAsset} accept={ACCEPT.image} url={config.hero.desktop}
+          <AssetRow label="Imagen principal (hero)" kind="hero" uploading={uploading} canUpload={canUpload} onPick={uploadAsset} accept={ACCEPT.image} url={config.hero.desktop}
             onUrl={(u) => patch('hero', { desktop: u })} hint="Se muestra arriba de todo. Horizontal, buena resolución." />
-          <AssetRow label="Logo (quién presenta)" kind="logo" uploading={uploading} onPick={uploadAsset} accept={ACCEPT.image} url={config.presenta.logo}
+          <AssetRow label="Logo (quién presenta)" kind="logo" uploading={uploading} canUpload={canUpload} onPick={uploadAsset} accept={ACCEPT.image} url={config.presenta.logo}
             onUrl={(u) => patch('presenta', { logo: u })} hint="Redondo, sobre fondo transparente queda mejor." />
-          <AssetRow label="Imagen alusiva (decorativa)" kind="decor" uploading={uploading} onPick={uploadAsset} accept={ACCEPT.image} url={config.decor.image}
+          <AssetRow label="Imagen alusiva (decorativa)" kind="decor" uploading={uploading} canUpload={canUpload} onPick={uploadAsset} accept={ACCEPT.image} url={config.decor.image}
             onUrl={(u) => patch('decor', { image: u })} hint="Opcional. Aparece tenue de fondo (como una marca de agua)." />
-          <AssetRow label="Imagen de fondo (full)" kind="bg" uploading={uploading} onPick={uploadAsset} accept={ACCEPT.image} url={config.bg.image}
+          <AssetRow label="Imagen de fondo (full)" kind="bg" uploading={uploading} canUpload={canUpload} onPick={uploadAsset} accept={ACCEPT.image} url={config.bg.image}
             onUrl={(u) => patch('bg', { image: u })} hint="Opcional. Cubre toda la página con un velo oscuro encima." />
-          <AssetRow label="Música de fondo" kind="music" uploading={uploading} onPick={uploadAsset} accept={ACCEPT.audio} url={config.music.url}
+          <AssetRow label="Música de fondo" kind="music" uploading={uploading} canUpload={canUpload} onPick={uploadAsset} accept={ACCEPT.audio} url={config.music.url}
             onUrl={(u) => patch('music', { url: u })} hint="Opcional. Suena suave al abrir (se puede silenciar)." />
           {!canUpload ? <p className="text-[11px] text-amber-300/80">Poné primero el identificador para poder subir archivos.</p> : null}
         </Section>
@@ -280,8 +298,15 @@ export function EventEditor({ initialEvent, onSaved, onCancel }) {
       {/* ---- Columna de PREVIEW en vivo ---- */}
       <div className="order-1 lg:order-2">
         <div className="lg:sticky lg:top-4">
-          <div className="flex items-center justify-between mb-2">
-            <span className="text-xs text-gray-400 font-semibold uppercase tracking-wide">Vista previa en vivo</span>
+          <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
+            <div className="flex gap-1 rounded-lg bg-neutral-900 p-0.5 ring-1 ring-neutral-800">
+              {[['pagina', 'Página'], ['entrada', 'Entrada'], ['correo', 'Correo']].map(([k, lbl]) => (
+                <button key={k} type="button" onClick={() => setPreviewView(k)}
+                  className={`px-2.5 py-1 rounded-md text-xs font-semibold transition ${previewView === k ? 'bg-gold-500/20 text-gold-200' : 'text-gray-500 hover:text-gray-300'}`}>
+                  {lbl}
+                </button>
+              ))}
+            </div>
             <div className="flex gap-1">
               <button type="button" onClick={() => setPreviewMode('mobile')} title="Celular"
                 className={`p-1.5 rounded-lg ${previewMode === 'mobile' ? 'bg-gold-500/20 text-gold-200' : 'text-gray-500 hover:text-gray-300'}`}>
@@ -295,18 +320,30 @@ export function EventEditor({ initialEvent, onSaved, onCancel }) {
           </div>
           <div className="rounded-2xl border border-neutral-800 bg-black overflow-hidden" style={{ height: '72vh' }}>
             <div style={{ width: previewWidth, height: '100%', margin: '0 auto', overflowY: 'auto', overflowX: 'hidden' }}>
-              <MemoryRouter>
-                <EventoLandingView
-                  config={config}
-                  slug={slug || 'preview'}
-                  registrationOpen={registrationOpen}
-                  preview
-                  nowMs={previewNow}
-                />
-              </MemoryRouter>
+              {previewView === 'pagina' ? (
+                <MemoryRouter>
+                  <EventoLandingView
+                    config={config}
+                    slug={slug || 'preview'}
+                    registrationOpen={registrationOpen}
+                    preview
+                    nowMs={previewNow}
+                  />
+                </MemoryRouter>
+              ) : previewView === 'entrada' ? (
+                <MemoryRouter>
+                  <EventoTicketView data={sampleTicket} slug={slug || 'preview'} qrMarkup={sampleQr} />
+                </MemoryRouter>
+              ) : (
+                <EmailPreview titulo={titulo} fecha={fecha} lugar={lugar} config={config} />
+              )}
             </div>
           </div>
-          <p className="text-[11px] text-gray-500 mt-2 text-center">Así se ve la página pública. El preview no envía nada.</p>
+          <p className="text-[11px] text-gray-500 mt-2 text-center">
+            {previewView === 'pagina' ? 'Así se ve la página pública. El preview no envía nada.'
+              : previewView === 'entrada' ? 'Así ve su entrada con QR cada inscripto (datos de ejemplo).'
+                : 'Así llega el correo de la entrada (datos de ejemplo).'}
+          </p>
         </div>
       </div>
     </div>
