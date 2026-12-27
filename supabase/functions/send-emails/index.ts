@@ -1,8 +1,11 @@
 // send-emails — worker/dispatcher de emails transaccionales por Gmail API.
 //
 // Diseño (handoff Gmail §5-§6):
-//   * Lo pincha pg_cron cada ~1 min. Procesa como MUCHO 1 mail por corrida
-//     (pace humano) salvo carril rápido de prioridad alta.
+//   * Lo pincha pg_cron cada ~1 min. Carril normal por LOTE: hasta NORMAL_BATCH_MAX
+//     correos por corrida a destinatarios distintos (pace humano), carril rápido para
+//     prioridad alta y carril exprés para avisos de culto en vivo.
+//   * Fusión de avisos repetidos (mismo orden editado varias veces → UN correo), ver
+//     coalesce.ts.
 //   * Throttle de dos pisos: GLOBAL (ritmo) + POR-DESTINATARIO (5 min, anti-ráfaga).
 //   * Reintentos con backoff exponencial; el estado vive en la DB.
 //   * Envía por Gmail API (users.messages.send) con OAuth2 refresh_token.
@@ -17,6 +20,7 @@
 
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { createClient } from "jsr:@supabase/supabase-js@2";
+import { COALESCE_RULES, coalesceKeyOf, mergeCoalesced } from "./coalesce.ts";
 
 // --- Config / secretos -----------------------------------------------------
 // Solo SUPABASE_URL y SERVICE_ROLE_KEY vienen de Deno.env (los inyecta Supabase).
@@ -41,7 +45,20 @@ interface EmailConfig {
 const PER_RECIPIENT_FLOOR_MIN = 5;
 const GLOBAL_FLOOR_SECONDS = 10;
 const FAST_LANE_MAX_PRIORITY = 1;
-const CANDIDATE_LIMIT = 10;
+// Candidatos que se miran por latido. Alto a propósito: con una ráfaga de 99 avisos
+// a 25 personas, los primeros 10 de la cola pueden estar TODOS frenados por el piso
+// por-destinatario mientras más abajo hay correos listos para salir.
+const CANDIDATE_LIMIT = 40;
+// Carril NORMAL por LOTE (26-dic-2026): hasta NORMAL_BATCH_MAX correos por latido del
+// cron (destinatarios DISTINTOS, cada uno respetando su piso de 5 min). Antes salía
+// UNO por minuto: un orden editado 4 veces × 25 destinatarios = 99 correos = 100 min
+// de goteo → el último llegaba 1h40 tarde y el monitor gritaba "correo atascado" sin
+// que nada estuviera caído. 6/min sigue siendo un ritmo humano para Gmail (≈1 cada
+// 10 s dentro del minuto) y vacía esa misma ráfaga en ~17 min (≈5 min con la fusión
+// de abajo). El lote corta solo si se pasa de NORMAL_BATCH_WALL_MS (el cron vuelve a
+// pinchar al minuto; la fila reclamada que quedara en vuelo la rescata el reaper).
+const NORMAL_BATCH_MAX = 6;
+const NORMAL_BATCH_WALL_MS = 40_000;
 // Carril EXPRÉS: avisos de culto EN VIVO (hoy solo la ministración, encolada con
 // prioridad 0 por add_ministration_songs). Estos salen TODOS en el mismo latido del
 // cron, a la vez, SIN goteo global y SIN el piso por-destinatario de 5 min: un aviso
@@ -282,7 +299,9 @@ interface EmailTemplate {
 interface QueueJob {
   id: string; template_slug: string; to_email: string; to_nombre: string | null;
   variables: Record<string, unknown>; prioridad: number; intento: number; max_intentos: number;
+  created_at: string;
 }
+const QUEUE_COLUMNS = "id, template_slug, to_email, to_nombre, variables, prioridad, intento, max_intentos, created_at";
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { "content-type": "application/json" } });
@@ -348,6 +367,58 @@ async function handleJobFailure(job: QueueJob, err: unknown): Promise<{ failed: 
   return { failed: true, error: msg };
 }
 
+// --- Fusión de avisos repetidos (26-dic-2026) --------------------------------
+// Un mismo orden editado 4 veces en 20 minutos generaba 4 correos casi iguales a
+// cada uno de ~25 destinatarios (el freno del trigger es de solo 90 s). Ahora, al ir
+// a enviar un aviso de una plantilla "fusionable", el worker busca los OTROS
+// pendientes del MISMO destinatario con la MISMA clave (p. ej. `order_id`) y los
+// funde en UN solo correo: las variables salen de la fila MÁS NUEVA (formación,
+// ensamble y fecha al día) y el campo acumulable (`cambios`) concatena, en orden
+// cronológico y sin repetir, lo que decía cada aviso. Las filas absorbidas pasan a
+// 'cancelled' con la referencia del correo que las representa: no se pierde ningún
+// cambio, se pierde el spam. Las variables fusionadas se PERSISTEN en la fila que se
+// envía, así un reintento tras un fallo de Gmail sigue llevando el texto completo.
+// La clave la pone el trigger de la DB (notify_on_order_update → 'order_id'); una
+// fila sin clave (histórica u otra plantilla) no se fusiona con nada.
+const COALESCE_SIBLINGS_MAX = 20;
+
+// Se llama DESPUÉS de reclamar `job` (ya está en 'sending'). Devuelve el job a enviar
+// (con variables fusionadas si absorbió hermanos) y cuántos absorbió.
+async function coalesceSiblings(job: QueueJob): Promise<{ job: QueueJob; absorbed: number }> {
+  const rule = COALESCE_RULES[job.template_slug];
+  const key = coalesceKeyOf(job.template_slug, job.variables);
+  if (!rule || key === null) return { job, absorbed: 0 };
+
+  const { data: sibs, error } = await admin
+    .from("email_queue")
+    .select(QUEUE_COLUMNS)
+    .eq("status", "pending").is("enviado_at", null)
+    .eq("template_slug", job.template_slug)
+    .eq("to_email", job.to_email)
+    .eq(`variables->>${rule.keyVar}`, key)
+    .neq("id", job.id)
+    .order("created_at", { ascending: true })
+    .limit(COALESCE_SIBLINGS_MAX);
+  if (error || !sibs || sibs.length === 0) return { job, absorbed: 0 };
+
+  // Claim atómico de cada hermano (pending → cancelled): solo se fusiona lo que se ganó.
+  const won: QueueJob[] = [];
+  for (const s of sibs as QueueJob[]) {
+    const { data: c } = await admin
+      .from("email_queue")
+      .update({ status: "cancelled", ultimo_error: `fusionado en ${job.id}` })
+      .eq("id", s.id).eq("status", "pending").is("enviado_at", null)
+      .select("id").maybeSingle();
+    if (c) won.push(s);
+  }
+  if (won.length === 0) return { job, absorbed: 0 };
+
+  const variables = mergeCoalesced([job, ...won], rule);
+  // Persistir: si el envío falla y reintenta, el texto fusionado no se pierde.
+  await admin.from("email_queue").update({ variables }).eq("id", job.id);
+  return { job: { ...job, variables }, absorbed: won.length };
+}
+
 // --- Carril EXPRÉS ----------------------------------------------------------
 // Drena TODOS los pendientes de prioridad <= EXPRESS_MAX_PRIORITY (0) en este mismo
 // latido, a la vez, SIN piso por-destinatario y SIN goteo global. Hoy solo lo usa la
@@ -356,7 +427,7 @@ async function handleJobFailure(job: QueueJob, err: unknown): Promise<{ failed: 
 async function drainExpress(config: EmailConfig): Promise<{ sent: number; failed: number; found: number }> {
   const { data: cands, error } = await admin
     .from("email_queue")
-    .select("id, template_slug, to_email, to_nombre, variables, prioridad, intento, max_intentos")
+    .select(QUEUE_COLUMNS)
     .is("enviado_at", null)
     .eq("status", "pending")
     .lte("programado_para", new Date().toISOString())
@@ -432,7 +503,7 @@ Deno.serve(async (req: Request) => {
     // 1) Candidatos pendientes por prioridad.
     const { data: candidates, error: cErr } = await admin
       .from("email_queue")
-      .select("id, template_slug, to_email, to_nombre, variables, prioridad, intento, max_intentos")
+      .select(QUEUE_COLUMNS)
       .is("enviado_at", null)
       .eq("status", "pending")
       .lte("programado_para", new Date().toISOString())
@@ -442,48 +513,76 @@ Deno.serve(async (req: Request) => {
     if (cErr) throw cErr;
     if (!candidates || candidates.length === 0) return json({ ok: true, sent: 0, reason: "empty" });
 
-    // 2) Throttle GLOBAL (salvo carril rápido de prioridad alta).
+    // 2) Throttle GLOBAL (salvo carril rápido de prioridad alta). Se evalúa UNA vez
+    //    por latido: si el reloj global está listo, este latido puede sacar un lote.
     const { data: thr } = await admin.from("email_throttle").select("last_sent_at").eq("key", "global").maybeSingle();
     const lastGlobal = thr?.last_sent_at ? new Date(thr.last_sent_at).getTime() : 0;
     const globalReady = Date.now() - lastGlobal >= GLOBAL_FLOOR_SECONDS * 1000;
 
-    // 3) Elegir el primer candidato que respete el piso POR-DESTINATARIO (5 min).
-    const floorIso = new Date(Date.now() - PER_RECIPIENT_FLOOR_MIN * 60_000).toISOString();
-    let job: QueueJob | null = null;
+    // 3) LOTE: recorrer candidatos y enviar hasta NORMAL_BATCH_MAX a destinatarios
+    //    DISTINTOS, cada uno respetando el piso POR-DESTINATARIO (5 min). Un solo
+    //    token OAuth y una sola caché de plantillas para todo el lote.
+    const started = Date.now();
+    const floorIso = new Date(started - PER_RECIPIENT_FLOOR_MIN * 60_000).toISOString();
+    const sentTo = new Set<string>();
+    const tplCache = new Map<string, EmailTemplate | null>();
+    let accessToken: string | null = null;
+    let sent = 0, failed = 0, retried = 0, absorbed = 0;
+    const sentIds: string[] = [];
+    let lastError: string | null = null;
+
     for (const cand of candidates as QueueJob[]) {
+      if (sent >= NORMAL_BATCH_MAX) break;
+      if (Date.now() - started > NORMAL_BATCH_WALL_MS) break;
       const isFast = cand.prioridad <= FAST_LANE_MAX_PRIORITY;
       if (!isFast && !globalReady) continue; // el global frena a los no-prioritarios
+      if (sentTo.has(cand.to_email)) continue;  // un correo por destinatario por latido
       const { count } = await admin
         .from("sent_emails")
         .select("id", { count: "exact", head: true })
         .eq("to_email", cand.to_email)
         .eq("estado", "sent")
         .gte("created_at", floorIso);
-      if ((count ?? 0) === 0) { job = cand; break; }
+      if ((count ?? 0) > 0) continue; // piso por-destinatario: le tocará en otro latido
+
+      // 4) Claim atómico: pasar a 'sending' solo si sigue pending (evita doble envío).
+      const { data: claimed } = await admin
+        .from("email_queue").update({ status: "sending", claimed_at: new Date().toISOString() })
+        .eq("id", cand.id).eq("status", "pending").is("enviado_at", null).select("id").maybeSingle();
+      if (!claimed) continue; // otro latido ya lo tomó
+
+      let job: QueueJob = cand;
+      try {
+        // 5) Fusión de avisos repetidos + plantilla + render + envío (mismos helpers
+        //    que el carril exprés).
+        const co = await coalesceSiblings(cand);
+        job = co.job; absorbed += co.absorbed;
+        const tpl = await fetchTemplate(job.template_slug, tplCache);
+        accessToken ??= await getAccessToken(config.gmail_client_id, config.gmail_client_secret, config.gmail_refresh_token);
+        await sendQueuedJob(job, tpl, accessToken, config);
+        sentTo.add(job.to_email); sentIds.push(job.id); sent++;
+      } catch (sendErr) {
+        // 6) Fallo: backoff exponencial o 'failed' al agotar (handoff §5.7).
+        const r = await handleJobFailure(job, sendErr);
+        lastError = r.error;
+        if (r.failed) failed++; else retried++;
+        // Sin token OAuth no hay envío posible en este latido: no insistir con el resto
+        // (quedan 'pending' intactos para el próximo minuto).
+        if (!accessToken) break;
+      }
     }
-    if (!job) return json({ ok: true, sent: 0, reason: globalReady ? "per_recipient_floor" : "global_throttled" });
 
-    // 4) Claim atómico: pasar a 'sending' solo si sigue pending (evita doble envío).
-    const { data: claimed } = await admin
-      .from("email_queue").update({ status: "sending", claimed_at: new Date().toISOString() })
-      .eq("id", job.id).eq("status", "pending").is("enviado_at", null).select("id").maybeSingle();
-    if (!claimed) return json({ ok: true, sent: 0, reason: "already_claimed" });
-
-    // 5) Plantilla + render + envío (mismos helpers que el carril exprés).
-    try {
-      const tpl = await fetchTemplate(job.template_slug);
-      const accessToken = await getAccessToken(config.gmail_client_id, config.gmail_client_secret, config.gmail_refresh_token);
-      const providerMsgId = await sendQueuedJob(job, tpl, accessToken, config);
-      // 6) Ritmo global: SOLO el carril normal mueve el reloj (el exprés es fuera de banda).
+    // 7) Ritmo global: SOLO el carril normal mueve el reloj (el exprés es fuera de banda).
+    if (sent > 0) {
       await admin.from("email_throttle").update({ last_sent_at: new Date().toISOString() }).eq("key", "global");
-      return json({ ok: true, sent: 1, id: job.id, provider_msg_id: providerMsgId });
-    } catch (sendErr) {
-      // 7) Fallo: backoff exponencial o 'failed' al agotar (handoff §5.7).
-      const r = await handleJobFailure(job, sendErr);
-      return r.failed
-        ? json({ ok: false, failed: true, error: r.error }, 200)
-        : json({ ok: false, retry_in_min: r.retry_in_min, error: r.error }, 200);
     }
+    if (sent === 0 && failed === 0 && retried === 0) {
+      return json({ ok: true, sent: 0, reason: globalReady ? "per_recipient_floor" : "global_throttled" });
+    }
+    return json({
+      ok: failed === 0 && retried === 0, sent, failed, retried, absorbed, ids: sentIds,
+      ...(lastError ? { error: lastError } : {}),
+    });
   } catch (e) {
     return json({ error: String((e as Error)?.message ?? e) }, 500);
   }

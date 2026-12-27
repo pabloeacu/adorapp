@@ -142,12 +142,16 @@ export const SaludSistema = () => {
   const overallOk = snap?.overall === 'ok';
 
   // Valores + detalles por señal, en lenguaje llano.
+  // `stuck_1h` = atascados de verdad (esperan >1 h Y el motor no envió nada en 20 min);
+  // `delayed_1h` = esperan >1 h pero el correo SIGUE saliendo (ráfaga grande drenando).
   const mailValue = mail.failed_24h > 0 ? `${mail.failed_24h} sin enviar`
-    : mail.stuck_1h > 0 ? `${mail.stuck_1h} demorados`
+    : mail.stuck_1h > 0 ? `${mail.stuck_1h} atascados`
+    : mail.delayed_1h > 0 ? `${mail.delayed_1h} demorados`
     : 'Todo enviado';
   const mailDetails = [
     `Último correo enviado: ${fmtTime(mail.last_sent_at)} (${fmtAgo(mail.last_sent_at)})`,
     mail.pending_now > 0 ? `${mail.pending_now} en cola por salir` : 'Nada en cola',
+    mail.delayed_1h > 0 && !(mail.stuck_1h > 0) ? 'Hay una ráfaga grande saliendo; el motor avanza' : null,
     `Motor de envío: última vuelta ${fmtAgo(mail.worker_last_run)}`,
   ];
 
