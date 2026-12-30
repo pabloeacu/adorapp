@@ -65,7 +65,7 @@ export const RehearsalConfirmBanner = ({ member, role }) => {
             key={o.id}
             data-testid="rehearsal-confirm-banner"
             data-order={o.id}
-            className="rounded-2xl p-4 sm:p-5 border border-gold-500/30 bg-gradient-to-br from-gold-600/[0.24] via-neutral-900 to-gold-300/[0.08]"
+            className="rounded-2xl p-4 sm:p-5 border border-gold-500/25 bg-gradient-to-br from-gold-600/[0.28] via-neutral-900 to-gold-300/[0.10]"
           >
             <div className="flex items-start gap-4">
               <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-gold-500/15 ring-1 ring-gold-500/25 text-gold-300">
@@ -77,20 +77,20 @@ export const RehearsalConfirmBanner = ({ member, role }) => {
                   {fmtDate(o.rehearsalDate)}{o.rehearsalTime ? ` · ${o.rehearsalTime}` : ''}{band?.name ? ` · ${band.name}` : ''}
                 </p>
                 <p className="text-xs text-neutral-400 mt-1">Confirmá si la banda ensambló. Un toque y listo.</p>
-                <div className="mt-3 flex flex-wrap gap-2">
+                <div className="mt-3 flex gap-2">
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => sayYes(o)}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition-colors disabled:opacity-60"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold bg-emerald-500/15 text-emerald-300 border border-emerald-500/40 hover:bg-emerald-500/25 transition-colors disabled:opacity-60"
                   >
-                    <Check size={14} /> Sí, ensamblamos
+                    {busy ? 'Guardando…' : (<><Check size={14} /> Sí, ensamblamos</>)}
                   </button>
                   <button
                     type="button"
                     disabled={busy}
                     onClick={() => setModal({ isOpen: true, order: o, bandName: band?.name || '' })}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25 transition-colors disabled:opacity-60"
+                    className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-lg text-xs font-semibold bg-rose-500/15 text-rose-300 border border-rose-500/40 hover:bg-rose-500/25 transition-colors disabled:opacity-60"
                   >
                     <X size={14} /> No se concretó
                   </button>

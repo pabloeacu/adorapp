@@ -9,14 +9,14 @@ import { useAppStore } from '../../stores/appStore';
 export const NOT_DONE_REASONS = ['No llegó un músico', 'No se abrió la iglesia', 'Otro motivo'];
 
 const fmtEns = (order) => {
-  if (!order?.rehearsalDate) return 'el ensamble';
+  if (!order?.rehearsalDate) return 'este ensamble';
   let d = '';
   try {
     d = new Date(`${String(order.rehearsalDate).slice(0, 10)}T00:00:00`).toLocaleDateString('es-AR', {
       weekday: 'long', day: 'numeric', month: 'long',
     });
   } catch { d = ''; }
-  return `el ensamble del ${d}${order.rehearsalTime ? ` a las ${order.rehearsalTime}` : ''}`;
+  return `el ${d}${order.rehearsalTime ? ` a las ${order.rehearsalTime}` : ''}`;
 };
 
 // Confirmar si el ensamble se concretó: "Sí, ensamblamos" (un toque) o "No se concretó" +
@@ -82,7 +82,7 @@ export const RehearsalConfirmModal = ({ order, bandName, isOpen, onClose, onDone
     >
       <div className="space-y-4">
         <p className="text-sm text-gray-300">
-          ¿La banda{bandName ? ` ${bandName}` : ''} <strong>ensambló</strong> para {fmtEns(order)}?
+          ¿La banda{bandName ? ` ${bandName}` : ''} <strong>ensambló</strong> {fmtEns(order)}?
         </p>
 
         {step === 'ask' && (
@@ -114,8 +114,9 @@ export const RehearsalConfirmModal = ({ order, bandName, isOpen, onClose, onDone
                 <button
                   key={r}
                   type="button"
+                  aria-pressed={reasonSel === r}
                   onClick={() => setReasonSel(r)}
-                  className={`px-3 py-1.5 rounded-full text-sm border transition-colors ${
+                  className={`px-3.5 py-2 rounded-full text-sm border transition-colors ${
                     reasonSel === r
                       ? 'bg-gold-500/20 border-gold-400 text-gold-100'
                       : 'bg-neutral-800 border-neutral-700 text-gray-300 hover:border-gold-500/40'
