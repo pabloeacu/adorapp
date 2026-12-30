@@ -2,12 +2,14 @@
 -- "Salud de los ensambles" → MENSUAL + nuevo ítem de medición (confirmación real)
 -- ----------------------------------------------------------------------------
 -- Cambios (pedido de Paul, 2026-12-30):
---  (a) Cadencia TRIMESTRAL → MENSUAL: del 1 al último día de cada mes, llega el 1º del
---      mes siguiente (cubre el mes anterior completo).
+--  (a) Cadencia TRIMESTRAL → MENSUAL: del 1 al último día de cada mes, llega el día 3 del
+--      mes siguiente (cubre el mes anterior completo). Día 3 (no 1): da 2 días de gracia para
+--      que lleguen las confirmaciones de los ensambles de fin de mes (ver auditoría F2, el
+--      nudge del día 1 a las 09:00 no alcanzaba el reporte del día 1) — decisión de Paul.
 --  (b) Nuevo numerador: "concretado" = el LÍDER lo CONFIRMÓ (rehearsal_confirmed IS TRUE),
 --      no "no fue suspendido". Separa "ensambles concretados / programados" de "servicios
 --      sin ensamble programado" (decisión de Paul), y lista los MOTIVOS de los no concretados.
---  Primer reporte: 1/2/2027 (cubre enero 2027), el primer mes con confirmaciones.
+--  Primer reporte: 3/2/2027 (cubre enero 2027), el primer mes con confirmaciones.
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.send_ensamble_health_report(p_now timestamp with time zone DEFAULT now(), p_force boolean DEFAULT false)
@@ -28,8 +30,10 @@ BEGIN
   v_month_start := (date_trunc('month', v_today) - interval '1 month')::date;  -- 1º del mes anterior
 
   IF NOT p_force THEN
-    -- solo el día 1 de cada mes, y solo desde el primer mes con confirmaciones
-    IF v_today <> v_period_end THEN RETURN; END IF;
+    -- el día 3 de cada mes (2 días de gracia para las confirmaciones de fin de mes), y solo
+    -- desde el primer mes con confirmaciones. El período sigue siendo el mes anterior completo
+    -- (v_month_start..v_period_end), porque date_trunc('month', día 3) = el 1º del mes actual.
+    IF EXTRACT(day FROM v_today)::int <> 3 THEN RETURN; END IF;
     IF v_month_start < v_first_month THEN RETURN; END IF;
   END IF;
 
