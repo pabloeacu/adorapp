@@ -6,7 +6,7 @@ import {
   MessageSquare, Eye, Trash2, Search, Check, X,
   User, Zap, AlertCircle, FileDown, History, Award,
   FileText, Printer, Copy as CopyIcon,
-  Edit, CheckCircle, XCircle, RotateCcw, Target, ChevronRight, ListChecks, Play, CalendarClock, SlidersHorizontal, Ban,
+  Edit, CheckCircle, XCircle, RotateCcw, Target, ChevronRight, ListChecks, Play, CalendarClock, CalendarCheck, SlidersHorizontal, Ban,
   Link2, Unlink, Mic
 } from 'lucide-react';
 import {
@@ -46,6 +46,7 @@ import { LineupEditor } from '../components/orders/LineupEditor';
 import { LineupSummary } from '../components/orders/LineupSummary';
 import { LineupModal } from '../components/orders/LineupModal';
 import { RehearsalActionModal } from '../components/orders/RehearsalActionModal';
+import { RehearsalConfirmModal } from '../components/orders/RehearsalConfirmModal';
 import { isChunkLoadError, recoverFromStaleChunk } from '../lib/chunkRecovery';
 import { saveErrorMessage } from '../lib/saveError';
 import { CollapsibleSection } from '../components/ui/CollapsibleSection';
@@ -208,6 +209,7 @@ export const Ordenes = () => {
   const [lineupSaving, setLineupSaving] = useState(false);
   const [lineupModal, setLineupModal] = useState({ isOpen: false, order: null });
   const [rehearsalModal, setRehearsalModal] = useState({ isOpen: false, order: null, mode: null });
+  const [rehearsalConfirmModal, setRehearsalConfirmModal] = useState({ isOpen: false, order: null });
   const [rehearsalReasonOpen, setRehearsalReasonOpen] = useState(false);
 
   const [formData, setFormData] = useState({
@@ -427,6 +429,19 @@ export const Ordenes = () => {
         isOpen: true,
         title: 'Falta el repertorio',
         message: 'No podés guardar un orden sin canciones. Agregá al menos una.',
+      });
+      return;
+    }
+
+    // Si se programa ensamble, la HORA es obligatoria: sin ella el recordatorio de
+    // confirmación (banner + cron 15 min después) no puede dispararse y el ensamble
+    // quedaría sin poder confirmarse (contaría como "no concretado" en el reporte).
+    if (formData.rehearsalEnabled && formData.rehearsalDate
+        && !/^([01][0-9]|2[0-3]):[0-5][0-9]$/.test(formData.rehearsalTime || '')) {
+      setErrorModal({
+        isOpen: true,
+        title: 'Falta la hora del ensamble',
+        message: 'Indicá la hora del ensamble: el recordatorio para confirmarlo se envía a partir de esa hora.',
       });
       return;
     }
@@ -1715,7 +1730,13 @@ export const Ordenes = () => {
                 // con las opciones propias del ensamble para pastor/líder de la banda.
                 const canManage = isManager && viewingOrder.status === 'scheduled';
                 const canToggle = canManage && !isPast;
-                const hasContent = canManage || (suspended && viewingOrder.rehearsalSuspendedReason);
+                // Confirmar se puede también sobre un orden ya COMPLETADO (el cron
+                // auto-completa a los pasados): la confirmación sigue disponible 10 días.
+                // Gateado al lanzamiento (2027-01-01), igual que el cron/banner.
+                const canConfirm = isManager && !suspended && !!viewingOrder.rehearsalDate
+                  && (viewingOrder.status === 'scheduled' || viewingOrder.status === 'completed')
+                  && viewingOrder.rehearsalDate >= '2027-01-01';
+                const hasContent = canManage || canConfirm || (suspended && viewingOrder.rehearsalSuspendedReason);
                 return (
                   <CollapsibleSection
                     testId="detail-rehearsal"
@@ -1745,6 +1766,35 @@ export const Ordenes = () => {
                             </button>
                             {rehearsalReasonOpen && (
                               <p className="mt-1 text-sm text-gray-300 whitespace-pre-wrap">{viewingOrder.rehearsalSuspendedReason}</p>
+                            )}
+                          </div>
+                        )}
+                        {/* Confirmación del ensamble (retroactiva): para ensambles ya pasados, o
+                            para revisar/cambiar una respuesta ya dada. El día del ensamble se
+                            confirma con precisión horaria desde el banner del Inicio. Sigue
+                            disponible tras el auto-completado del servicio (status completed). */}
+                        {canConfirm && (isPast || viewingOrder.rehearsalConfirmed === true || viewingOrder.rehearsalConfirmed === false) && (
+                          <div className="rounded-lg border border-gold-500/20 bg-gold-500/[0.05] p-2.5" data-testid="detail-rehearsal-confirm">
+                            {viewingOrder.rehearsalConfirmed === true ? (
+                              <div className="flex items-center justify-between gap-2">
+                                <span className="text-sm text-emerald-300 inline-flex items-center gap-1.5"><Check size={15} /> Ensamble concretado</span>
+                                <button type="button" className="text-xs text-gray-400 underline" onClick={() => setRehearsalConfirmModal({ isOpen: true, order: viewingOrder })}>Cambiar</button>
+                              </div>
+                            ) : viewingOrder.rehearsalConfirmed === false ? (
+                              <div>
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-sm text-rose-300 inline-flex items-center gap-1.5"><X size={15} /> No se concretó</span>
+                                  <button type="button" className="text-xs text-gray-400 underline" onClick={() => setRehearsalConfirmModal({ isOpen: true, order: viewingOrder })}>Cambiar</button>
+                                </div>
+                                {viewingOrder.rehearsalNotDoneReason && (
+                                  <p className="text-xs text-gray-400 mt-1">Motivo: {viewingOrder.rehearsalNotDoneReason}</p>
+                                )}
+                              </div>
+                            ) : (
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <span className="text-sm text-gold-100">¿Se concretó este ensamble?</span>
+                                <Button variant="secondary" size="sm" icon={CalendarCheck} onClick={() => setRehearsalConfirmModal({ isOpen: true, order: viewingOrder })}>Confirmar</Button>
+                              </div>
                             )}
                           </div>
                         )}
@@ -1940,8 +1990,21 @@ export const Ordenes = () => {
             if (!prev || !rehearsalModal.order || prev.id !== rehearsalModal.order.id) return prev;
             if (mode === 'suspend') return { ...prev, rehearsalSuspended: true, rehearsalSuspendedReason: reason, rehearsalSuspendedAt: new Date().toISOString() };
             if (mode === 'resume') return { ...prev, rehearsalSuspended: false, rehearsalSuspendedReason: null, rehearsalSuspendedAt: null };
-            if (mode === 'reschedule') return { ...prev, rehearsalDate: date, rehearsalTime: time, rehearsalSuspended: false, rehearsalSuspendedReason: null, rehearsalSuspendedAt: null };
+            if (mode === 'reschedule') return { ...prev, rehearsalDate: date, rehearsalTime: time, rehearsalSuspended: false, rehearsalSuspendedReason: null, rehearsalSuspendedAt: null, rehearsalConfirmed: null, rehearsalConfirmedAt: null, rehearsalNotDoneReason: null };
             return prev;
+          });
+        }}
+      />
+
+      <RehearsalConfirmModal
+        order={rehearsalConfirmModal.order}
+        bandName={rehearsalConfirmModal.order ? getBandById(rehearsalConfirmModal.order.bandId)?.name : ''}
+        isOpen={rehearsalConfirmModal.isOpen}
+        onClose={() => setRehearsalConfirmModal({ isOpen: false, order: null })}
+        onDone={({ happened, reason }) => {
+          setViewingOrder((prev) => {
+            if (!prev || !rehearsalConfirmModal.order || prev.id !== rehearsalConfirmModal.order.id) return prev;
+            return { ...prev, rehearsalConfirmed: happened, rehearsalConfirmedAt: new Date().toISOString(), rehearsalNotDoneReason: happened ? null : reason };
           });
         }}
       />

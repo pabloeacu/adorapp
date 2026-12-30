@@ -44,6 +44,8 @@ const orderRow = {
   lineup: { mode: 'custom', members: [{ memberId: 'm1', instruments: ['Piano'] }], definedBy: 'm1', definedAt: 't' },
   content_changed_at: '2026-09-19T00:00:00Z', content_changed_by: 'm2',
   rehearsal_suspended_at: '2026-09-17T00:00:00Z', rehearsal_suspended_reason: 'lluvia', rehearsal_suspended_by: 'm3',
+  rehearsal_confirmed: false, rehearsal_confirmed_at: '2026-09-18T23:30:00Z', rehearsal_confirmed_by: 'm1',
+  rehearsal_not_done_reason: 'No llegó un músico',
   created_at: '2020-01-01', updated_at: '2020-02-02',
 };
 
@@ -168,6 +170,20 @@ describe('convertOrderToDB — round-trip + stripSongRefs + server-owned', () =>
     expect(db).not.toHaveProperty('rehearsal_suspended_by');
     expect(db).not.toHaveProperty('rehearsal_reminder_sent');
     expect(db).not.toHaveProperty('created_at');
+  });
+
+  it('la confirmación del ensamble es server-owned: FromDB sí, NUNCA en ToDB (landmines #9/#64)', () => {
+    const app = convertOrderFromDB(orderRow);
+    expect(app.rehearsalConfirmed).toBe(false);
+    expect(app.rehearsalConfirmedAt).toBe('2026-09-18T23:30:00Z');
+    expect(app.rehearsalNotDoneReason).toBe('No llegó un músico');
+    // pendiente = null (no false): distinguir "no se concretó" de "todavía sin responder"
+    expect(convertOrderFromDB({ ...orderRow, rehearsal_confirmed: null }).rehearsalConfirmed).toBe(null);
+    const db = convertOrderToDB(app);
+    expect(db).not.toHaveProperty('rehearsal_confirmed');
+    expect(db).not.toHaveProperty('rehearsal_confirmed_at');
+    expect(db).not.toHaveProperty('rehearsal_confirmed_by');
+    expect(db).not.toHaveProperty('rehearsal_not_done_reason');
   });
 
   it('convertOrderFromDB expone el derivado rehearsalSuspended + los sellos de solo-lectura', () => {

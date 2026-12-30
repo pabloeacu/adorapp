@@ -777,6 +777,10 @@ export const useAppStore = create((set, get) => ({
         rehearsalSuspendedReason: null,
         rehearsalSuspendedBy: null,
         rehearsalSuspended: false,
+        // El clon arranca sin ensamble → sin confirmación tampoco.
+        rehearsalConfirmed: null,
+        rehearsalConfirmedAt: null,
+        rehearsalNotDoneReason: null,
       };
       return get().addOrder(newOrder);
     }
@@ -840,6 +844,31 @@ export const useAppStore = create((set, get) => ({
       return data || { ok: false };
     } catch (err) {
       console.error('Error rescheduling rehearsal:', err);
+      return { ok: false, error: err.message };
+    }
+  },
+
+  // Confirmar si el ensamble se concretó (lo responde el líder/pastor 15 min después, o
+  // retroactivo desde el detalle). Va por la RPC confirm_order_rehearsal (autorización
+  // server-side). Parche optimista SOLO de los campos de confirmación (regla #8).
+  confirmRehearsal: async (id, happened, reason) => {
+    try {
+      const { data, error } = await supabase.rpc('confirm_order_rehearsal', {
+        p_order_id: id, p_happened: happened, p_reason: happened ? null : (reason || null),
+      });
+      if (error) throw error;
+      if (data?.ok) {
+        const nowIso = new Date().toISOString();
+        set((state) => ({
+          orders: state.orders.map((o) => o.id === id
+            ? { ...o, rehearsalConfirmed: happened, rehearsalConfirmedAt: nowIso,
+                rehearsalNotDoneReason: happened ? null : ((reason && reason.trim()) || null) }
+            : o),
+        }));
+      }
+      return data || { ok: false };
+    } catch (err) {
+      console.error('Error confirming rehearsal:', err);
       return { ok: false, error: err.message };
     }
   },

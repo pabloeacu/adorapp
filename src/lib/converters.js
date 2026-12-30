@@ -166,6 +166,14 @@ export const convertOrderFromDB = (o) => ({
   rehearsalSuspendedReason: o.rehearsal_suspended_reason,
   rehearsalSuspendedBy: o.rehearsal_suspended_by,
   rehearsalSuspended: !!o.rehearsal_suspended_at,
+  // Confirmación REAL del ensamble (server-owned: las escribe SOLO la RPC
+  // confirm_order_rehearsal / el cron de recordatorio, congeladas por el trigger
+  // enforce_order_rehearsal_rules; NUNCA el cliente → NO van en convertOrderToDB,
+  // mismo patrón que la suspensión). `rehearsalConfirmed`: true=concretado,
+  // false=no se concretó, null=pendiente (todavía no respondió el líder).
+  rehearsalConfirmed: o.rehearsal_confirmed ?? null,
+  rehearsalConfirmedAt: o.rehearsal_confirmed_at ?? null,
+  rehearsalNotDoneReason: o.rehearsal_not_done_reason ?? null,
 });
 
 // ⚠️ DATA-LOSS LANDMINE — convertXToDB shape and contract ⚠️
