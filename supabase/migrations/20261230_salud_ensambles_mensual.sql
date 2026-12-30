@@ -170,7 +170,7 @@ ON CONFLICT (slug) DO UPDATE SET
   cuerpo_html = EXCLUDED.cuerpo_html, updated_at = now();
 
 -- Timing: el reporte corría 08:00 ART (0 11 * * *), ANTES del re-aviso de confirmación de las
--- 09:00 ART → subcontaba los ensambles de fin de mes cuyo nudge sale ese mismo 1º. Lo movemos a
--- las 11:00 ART (0 14 * * *) para que las confirmaciones alcancen a contarse. Sigue siendo el
--- día 1 (la función se auto-gatea). Upsert por nombre (preserva command y jobname).
+-- 09:00 ART → subcontaba los ensambles de fin de mes cuyo nudge sale ese mismo día. Corre a las
+-- 11:00 ART (0 14 * * *). La función se auto-gatea al día 3 (EXTRACT(day)=3), con 2 días de
+-- gracia para esas confirmaciones; el cron corre a diario. Upsert por nombre (preserva command y jobname).
 SELECT cron.schedule('ensamble-health-report', '0 14 * * *', 'SELECT public.send_ensamble_health_report()');
