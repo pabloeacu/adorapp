@@ -3,6 +3,7 @@ import {
   HOUR_MS, DAY_MS, inWindow, rehearsalCardWindow, prepWindow, observerChangedWindow, observerServiceWindow,
   observerNewWindow, orderChangedWindow, ministrationNoticeWindow, collabResultWindow, nextBoundary, nextArtMidnight,
   resolveMinistrationNotice, resolveOrderChanged, artDayEpoch,
+  rehearsalConfirmWindow, resolveRehearsalConfirm, isRehearsalConfirmRecipient, CONFIRM_DELAY_MS, CONFIRM_BANNER_MS,
 } from './bannerLifetime';
 import { pickObserverFocus } from './observerBanners';
 
@@ -151,6 +152,85 @@ describe('resolveOrderChanged', () => {
   it('ordena por cambio más reciente primero', () => {
     const o2 = { ...order, id: 'o2', contentChangedAt: iso(changedAt + 10 * 60 * 1000) };
     expect(resolveOrderChanged([order, o2], { id: 'vicky' }, 'member', ctx, now).map((o) => o.id)).toEqual(['o2', 'o1']);
+  });
+});
+
+describe('confirmación del ensamble (¿Ensamblaron?)', () => {
+  // Ensamble: viernes 2027-01-08 a las 20:00 ART = 23:00 UTC (post-lanzamiento 2027-01-01).
+  const REH = Date.UTC(2027, 0, 8, 23, 0);
+  const members = [
+    { id: 'lea', role: 'leader', active: true },
+    { id: 'vicky', role: 'member', active: true },
+    { id: 'ana', role: 'pastor', active: true },
+    { id: 'dormido', role: 'leader', active: false }, // líder inactivo: no cuenta como líder de banda
+  ];
+  const bands = {
+    b1: { id: 'b1', members: ['lea', 'vicky'] },   // tiene líder (lea)
+    b2: { id: 'b2', members: ['vicky'] },           // sin líder → pastores
+    b3: { id: 'b3', members: ['dormido', 'vicky'] }, // su único "líder" está inactivo → sin líder
+  };
+  const ctx = { getBandById: (id) => bands[id], members };
+  const mk = (over) => ({ ...base, rehearsalDate: '2027-01-08', rehearsalTime: '20:00', rehearsalConfirmed: null, ...over });
+  const o1 = mk({ id: 'o1', bandId: 'b1' });
+  const o2 = mk({ id: 'o2', bandId: 'b2' });
+  const o3 = mk({ id: 'o3', bandId: 'b3' });
+
+  it('ventana [hora del ensamble + 15 min, + 10 días)', () => {
+    const w = rehearsalConfirmWindow(o1);
+    expect(w).toEqual({ start: REH + CONFIRM_DELAY_MS, end: REH + CONFIRM_BANNER_MS });
+    expect(inWindow(w, REH)).toBe(false);                      // todavía no pasó
+    expect(inWindow(w, REH + 10 * 60 * 1000)).toBe(false);     // 10 min: aún no
+    expect(inWindow(w, REH + CONFIRM_DELAY_MS)).toBe(true);    // +15 min: sí
+    expect(inWindow(w, REH + CONFIRM_BANNER_MS)).toBe(false);  // +10 días: ya no
+    expect(rehearsalConfirmWindow({ ...o1, rehearsalDate: null })).toBeNull();
+  });
+
+  it('INERTE antes del lanzamiento (2027-01-01): un ensamble de 2026 no se pide confirmar', () => {
+    const pre = mk({ id: 'o1', bandId: 'b1', rehearsalDate: '2026-12-31', rehearsalTime: '20:00' });
+    expect(rehearsalConfirmWindow(pre)).toBeNull();
+    // aun "pasado" y pendiente, el banner no lo ofrece (espeja el gate v_launch del cron)
+    expect(resolveRehearsalConfirm([pre], { id: 'lea' }, 'leader', ctx, Date.UTC(2027, 0, 1, 12, 0))).toEqual([]);
+  });
+
+  it('destinatario: líder de la banda; si no hay líder, los pastores; nunca un miembro común', () => {
+    expect(isRehearsalConfirmRecipient(o1, { id: 'lea' }, 'leader', ctx)).toBe(true);
+    expect(isRehearsalConfirmRecipient(o1, { id: 'vicky' }, 'member', ctx)).toBe(false);
+    expect(isRehearsalConfirmRecipient(o1, { id: 'ana' }, 'pastor', ctx)).toBe(false); // b1 tiene líder
+    expect(isRehearsalConfirmRecipient(o2, { id: 'ana' }, 'pastor', ctx)).toBe(true);  // b2 sin líder
+    expect(isRehearsalConfirmRecipient(o2, { id: 'vicky' }, 'member', ctx)).toBe(false);
+    expect(isRehearsalConfirmRecipient(o3, { id: 'ana' }, 'pastor', ctx)).toBe(true);  // líder inactivo = sin líder
+  });
+
+  const now = REH + 60 * 60 * 1000; // 1 h después
+
+  it('lo ve el líder de su banda durante la ventana; no antes, no después', () => {
+    expect(resolveRehearsalConfirm([o1], { id: 'lea' }, 'leader', ctx, now).map((o) => o.id)).toEqual(['o1']);
+    expect(resolveRehearsalConfirm([o1], { id: 'lea' }, 'leader', ctx, REH + 60 * 1000)).toEqual([]); // +1 min
+    expect(resolveRehearsalConfirm([o1], { id: 'lea' }, 'leader', ctx, REH + CONFIRM_BANNER_MS + 1)).toEqual([]);
+  });
+
+  it('sigue disponible tras el auto-completado del servicio (status completed); cancelado no', () => {
+    expect(resolveRehearsalConfirm([mk({ id: 'o1', bandId: 'b1', status: 'completed' })], { id: 'lea' }, 'leader', ctx, now).map((o) => o.id)).toEqual(['o1']);
+    expect(resolveRehearsalConfirm([mk({ id: 'o1', bandId: 'b1', status: 'cancelled' })], { id: 'lea' }, 'leader', ctx, now)).toEqual([]);
+  });
+
+  it('un miembro común nunca lo ve; el pastor solo en banda sin líder', () => {
+    expect(resolveRehearsalConfirm([o1], { id: 'vicky' }, 'member', ctx, now)).toEqual([]);
+    expect(resolveRehearsalConfirm([o1], { id: 'ana' }, 'pastor', ctx, now)).toEqual([]);
+    expect(resolveRehearsalConfirm([o2], { id: 'ana' }, 'pastor', ctx, now).map((o) => o.id)).toEqual(['o2']);
+  });
+
+  it('ya respondido (sí o no), suspendido o sin hora → no se pide', () => {
+    expect(resolveRehearsalConfirm([mk({ id: 'o1', bandId: 'b1', rehearsalConfirmed: true })], { id: 'lea' }, 'leader', ctx, now)).toEqual([]);
+    expect(resolveRehearsalConfirm([mk({ id: 'o1', bandId: 'b1', rehearsalConfirmed: false })], { id: 'lea' }, 'leader', ctx, now)).toEqual([]);
+    expect(resolveRehearsalConfirm([mk({ id: 'o1', bandId: 'b1', rehearsalSuspended: true })], { id: 'lea' }, 'leader', ctx, now)).toEqual([]);
+    expect(resolveRehearsalConfirm([mk({ id: 'o1', bandId: 'b1', rehearsalTime: null })], { id: 'lea' }, 'leader', ctx, now)).toEqual([]);
+  });
+
+  it('ordena por ensamble más reciente primero', () => {
+    const viejo = mk({ id: 'oa', bandId: 'b1', rehearsalDate: '2027-01-06', rehearsalTime: '20:00' });
+    const nuevo = mk({ id: 'ob', bandId: 'b1', rehearsalDate: '2027-01-08', rehearsalTime: '20:00' });
+    expect(resolveRehearsalConfirm([viejo, nuevo], { id: 'lea' }, 'leader', ctx, now).map((o) => o.id)).toEqual(['ob', 'oa']);
   });
 });
 

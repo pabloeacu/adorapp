@@ -35,6 +35,12 @@ export const ORDER_CHANGED_MS = 48 * HOUR_MS;      // banda "hubo cambios": 48 h
 export const COLLAB_RESULT_MS = 48 * HOUR_MS;      // colaboración: 48 h desde la decisión
 export const DAY_START_HOUR = 8;                   // "hoy…": desde las 08:00 ART
 export const DAY_END_HOUR = 23;                    // ensamble sin hora: hasta las 23:00 ART
+export const CONFIRM_DELAY_MS = 15 * 60 * 1000;    // confirmación: desde 15 min después del ensamble
+export const CONFIRM_BANNER_MS = 10 * DAY_MS;      // confirmación: hasta 10 días después (confirmación retroactiva)
+// Lanzamiento de la confirmación: 2027-01-01 00:00 ART (= 03:00 UTC). Espeja v_launch del
+// cron SQL (send_rehearsal_confirmation_requests) para que el banner quede INERTE hasta esa
+// fecha, igual que el backend: ningún ensamble anterior se pide confirmar.
+export const CONFIRM_LAUNCH_MS = Date.UTC(2027, 0, 1, 3, 0, 0);
 
 const toMs = (iso) => {
   if (!iso) return null;
@@ -104,6 +110,15 @@ export const orderChangedWindow = (order) => {
   const start = serviceStartOf(order);
   if (changed == null || start == null) return null;
   return win(changed, Math.min(changed + ORDER_CHANGED_MS, start));
+};
+
+// Confirmación del ensamble (banner al líder/pastor): [hora del ensamble + 15 min,
+// +10 días). Arranca cuando el cron pide confirmar y da margen para confirmar retroactivo.
+export const rehearsalConfirmWindow = (order) => {
+  const start = rehearsalStartOf(order);
+  if (start == null) return null;
+  if (start < CONFIRM_LAUNCH_MS) return null;   // inerte hasta el lanzamiento (espeja v_launch)
+  return win(start + CONFIRM_DELAY_MS, start + CONFIRM_BANNER_MS);
 };
 
 // Aviso de ministración para quienes la reciben: [inicio del servicio, +3 h).
@@ -189,6 +204,46 @@ export const resolveOrderChanged = (orders, member, role, ctx, nowMs = Date.now(
       out.push(o);
     }
     return out.sort((a, b) => String(b.contentChangedAt).localeCompare(String(a.contentChangedAt)));
+  } catch {
+    return [];
+  }
+};
+
+// ¿la banda tiene al menos un líder permanente ACTIVO? (espejo de _fanout_rehearsal_confirm)
+const bandHasActiveLeader = (band, members) =>
+  !!band && Array.isArray(band.members) && Array.isArray(members) &&
+  band.members.some((id) => members.some((m) => m.id === id && m.active && m.role === 'leader'));
+
+// ¿este miembro debe recibir el pedido de confirmación de ESTE orden? Espeja la RPC/cron:
+// líder PERMANENTE de la banda; si la banda no tiene líder, los pastores (decisión de Paul).
+export const isRehearsalConfirmRecipient = (order, member, role, ctx) => {
+  if (!order || !member?.id) return false;
+  const band = ctx?.getBandById?.(order.bandId);
+  if (!band || !Array.isArray(band.members)) return false;
+  if (role === 'leader') return band.members.includes(member.id);
+  if (role === 'pastor') return !bandHasActiveLeader(band, ctx?.members);
+  return false;
+};
+
+// Órdenes programados cuyo ensamble ya pasó (+15 min) y SIGUE sin confirmar, no suspendido,
+// dentro de la ventana de 10 días, para el líder de la banda (o pastores si no hay líder).
+// Devuelve la lista (ensamble más reciente primero); el banner los va mostrando.
+export const resolveRehearsalConfirm = (orders, member, role, ctx, nowMs = Date.now()) => {
+  try {
+    if (!Array.isArray(orders) || !member?.id) return [];
+    const out = [];
+    for (const o of orders) {
+      // scheduled o completed (el cron auto-completa los pasados; la confirmación sigue
+      // disponible 10 días). Cancelado nunca.
+      if (!o || (o.status !== 'scheduled' && o.status !== 'completed') || !o.bandId) continue;
+      if (!o.rehearsalDate || !o.rehearsalTime) continue;      // sin hora no se sabe cuándo "pasó"
+      if (o.rehearsalSuspended) continue;                      // suspendido no se confirma
+      if (o.rehearsalConfirmed === true || o.rehearsalConfirmed === false) continue; // ya respondido
+      if (!inWindow(rehearsalConfirmWindow(o), nowMs)) continue;
+      if (!isRehearsalConfirmRecipient(o, member, role, ctx)) continue;
+      out.push(o);
+    }
+    return out.sort((a, b) => (rehearsalStartOf(b) || 0) - (rehearsalStartOf(a) || 0));
   } catch {
     return [];
   }

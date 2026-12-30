@@ -47,6 +47,7 @@ import { ServiceFeedbackPrompt } from '../components/dashboard/ServiceFeedbackPr
 import { MinistrationBanner } from '../components/dashboard/MinistrationBanner';
 import { MinistrationNotice } from '../components/dashboard/MinistrationNotice';
 import { OrderChangedBanner } from '../components/dashboard/OrderChangedBanner';
+import { RehearsalConfirmBanner } from '../components/dashboard/RehearsalConfirmBanner';
 import { CollaborationBanner } from '../components/dashboard/CollaborationBanner';
 
 const getInstrumentIcon = (instrument) => {
@@ -166,6 +167,13 @@ export const Dashboard = () => {
           En SilentBoundary por la misma razón que PrepBanner. */}
       <SilentBoundary>
         <ServiceFeedbackPrompt member={member} role={role} />
+      </SilentBoundary>
+
+      {/* ¿Ensamblaron? — CONDICIONAL: para el líder de la banda (o pastores si no hay líder)
+          cuando un ensamble ya pasó (+15 min) y sigue sin confirmar. "Sí / No se concretó".
+          Esa confirmación es el ítem de medición del reporte mensual. En SilentBoundary. */}
+      <SilentBoundary>
+        <RehearsalConfirmBanner member={member} role={role} />
       </SilentBoundary>
 
       {/* Colaboración — banners CONDICIONALES: invitado (ofrecerse), ofrecido (esperando),
