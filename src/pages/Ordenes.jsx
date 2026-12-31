@@ -74,6 +74,20 @@ const localTodayStr = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
+// ¿El ensamble (fecha + hora) ya pasó por al menos 15 min? Día pasado: siempre. Mismo día:
+// recién cuando pasaron 15 min de la hora. Espeja la RPC confirm_order_rehearsal y la ventana
+// del banner del Inicio, para que el detalle ofrezca confirmar también el MISMO día (no solo
+// al día siguiente) — así el CTA del correo del día-de no cae en una pantalla sin la acción.
+const rehearsalPassed = (order) => {
+  if (!order?.rehearsalDate) return false;
+  const today = localTodayStr();
+  if (order.rehearsalDate < today) return true;
+  if (order.rehearsalDate > today) return false;
+  if (!order.rehearsalTime) return false;
+  const [h, m] = String(order.rehearsalTime).split(':').map((n) => parseInt(n, 10));
+  const now = new Date();
+  return now.getHours() * 60 + now.getMinutes() >= (h || 0) * 60 + (m || 0) + 15;
+};
 import {
   DndContext,
   closestCenter,
@@ -1769,11 +1783,12 @@ export const Ordenes = () => {
                             )}
                           </div>
                         )}
-                        {/* Confirmación del ensamble (retroactiva): para ensambles ya pasados, o
-                            para revisar/cambiar una respuesta ya dada. El día del ensamble se
-                            confirma con precisión horaria desde el banner del Inicio. Sigue
-                            disponible tras el auto-completado del servicio (status completed). */}
-                        {canConfirm && (isPast || viewingOrder.rehearsalConfirmed === true || viewingOrder.rehearsalConfirmed === false) && (
+                        {/* Confirmación del ensamble: aparece cuando el ensamble ya pasó por hora
+                            (rehearsalPassed, mismo día ≥15 min después, espejo de la RPC y del banner),
+                            o para revisar/cambiar una respuesta ya dada. Así el CTA del correo del
+                            día-de (que abre este detalle) ya expone la acción. Sigue disponible tras
+                            el auto-completado del servicio (status completed). */}
+                        {canConfirm && (rehearsalPassed(viewingOrder) || viewingOrder.rehearsalConfirmed === true || viewingOrder.rehearsalConfirmed === false) && (
                           <div className="rounded-lg border border-gold-500/20 bg-gold-500/[0.05] p-2.5" data-testid="detail-rehearsal-confirm">
                             {viewingOrder.rehearsalConfirmed === true ? (
                               <div className="flex items-center justify-between gap-2">
