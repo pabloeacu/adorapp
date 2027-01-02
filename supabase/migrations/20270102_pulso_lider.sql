@@ -2,8 +2,12 @@
 -- Pulso del líder — informe mensual por banda / por líder (reemplaza "Salud de ensambles")
 -- 2027-01-02
 --
--- Un mail mensual (día 3, 09:00 ART) a CADA líder designado con SÓLO su(s) banda(s),
--- y un consolidado a los pastores con TODAS las bandas. Mismo diseño champagne-gold
+-- Un mail mensual (día 3, 09:00 ART) a CADA líder designado con SÓLO su(s) banda(s).
+-- Los pastores reciben una COPIA del mail de cada líder + una copia detallada de las
+-- bandas sin líder (hoy Jóvenes). El asunto lleva {{titulo}} para diferenciarlas en la
+-- bandeja ("Tu Pulso de líder" / "Copia · <Líder>" / "Bandas sin líder"). El mail
+-- INTEGRAL ministerio-completo (incluye Multimedia/Sonido) es el `pulso-mensual` (día 1),
+-- que NO se toca. Mismo diseño champagne-gold
 -- que el "Pulso de AdorAPP". Secciones por banda: órdenes/ensambles/ministración/
 -- devoluciones + gestión del líder (órdenes armadas, canciones nuevas, repetidas,
 -- feedback) + los órdenes (ediciones, formación de último momento) + ensambles
@@ -469,6 +473,12 @@ BEGIN
     FOR r IN SELECT b.id FROM public.bands b WHERE b.active ORDER BY b.name LOOP
       v_out := v_out || public._pulso_lider_band_block(r.id, p_start, p_end, p_now);
     END LOOP;
+  ELSIF p_mode = 'sinlider' THEN
+    FOR r IN SELECT b.id FROM public.bands b
+             WHERE b.active AND NOT EXISTS (SELECT 1 FROM public.band_report_leader brl WHERE brl.band_id = b.id)
+             ORDER BY b.name LOOP
+      v_out := v_out || public._pulso_lider_band_block(r.id, p_start, p_end, p_now);
+    END LOOP;
   ELSE
     FOR r IN SELECT b.id FROM public.bands b JOIN public.band_report_leader brl ON brl.band_id=b.id
              WHERE b.active AND brl.leader_member_id = p_member_id ORDER BY b.name LOOP
@@ -493,7 +503,7 @@ AS $fn$
 DECLARE
   v_bsas timestamp; v_m_end date; v_m_start date; v_mes text; v_month_key text; v_n int;
   v_meses text[] := ARRAY['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
-  v_intro_lider text; v_intro_pastor text; v_bloques text; v_payload jsonb; v_rec record;
+  v_intro_lider text; v_intro_pastor text; v_bloques text; v_payload jsonb; v_lead record; v_pas record;
 BEGIN
   IF NOT private.is_server_call() THEN RAISE EXCEPTION 'No autorizado.' USING ERRCODE = '42501'; END IF;
   v_bsas := p_now AT TIME ZONE 'America/Argentina/Buenos_Aires';
@@ -504,10 +514,10 @@ BEGIN
   v_intro_lider := 'Este es el pulso de tu liderazgo del mes pasado, banda por banda: cómo venís con los órdenes, los ensambles, el Ensayómetro de tu equipo, el enganche con la app y la actividad. Es para acompañarte, no para controlarte.';
   v_intro_pastor := 'Este es el pulso de liderazgo de todo el ministerio del mes pasado, banda por banda (vista de pastor). Cada líder recibe únicamente su banda.';
 
-  -- PREVIEW: un solo correo a esa dirección (vista de pastor, la más completa), sin dedup.
+  -- PREVIEW: un solo correo a esa dirección (vista de pastor, todas las bandas), sin dedup.
   IF p_preview_to IS NOT NULL THEN
     v_bloques := public._pulso_lider_bloques('pastor', NULL, v_m_start, v_m_end, p_now);
-    v_payload := jsonb_build_object('mes', v_mes, 'nombre', public._html_escape('Paul'),
+    v_payload := jsonb_build_object('titulo','Vista de pastor (todas las bandas)','mes', v_mes, 'nombre', public._html_escape('Paul'),
                                     'intro', v_intro_pastor, 'bloques', v_bloques);
     PERFORM public.encolar_email('pulso-lider', p_preview_to, 'Paul', v_payload, 1::smallint);
     RETURN;
@@ -518,8 +528,8 @@ BEGIN
   GET DIAGNOSTICS v_n = ROW_COUNT;
   IF v_n = 0 AND NOT p_force THEN RETURN; END IF;
 
-  -- LÍDERES designados (ficha activa + email). Cada uno recibe SOLO su(s) banda(s).
-  FOR v_rec IN
+  -- LÍDERES designados: su propio mail + COPIA de ese mail a cada pastor.
+  FOR v_lead IN
     SELECT DISTINCT m.id, m.name, m.email
       FROM public.band_report_leader brl
       JOIN public.members m ON m.id = brl.leader_member_id
@@ -527,27 +537,37 @@ BEGIN
      WHERE m.active AND m.email IS NOT NULL AND m.email <> ''
   LOOP
     BEGIN
-      v_bloques := public._pulso_lider_bloques('leader', v_rec.id, v_m_start, v_m_end, p_now);
+      v_bloques := public._pulso_lider_bloques('leader', v_lead.id, v_m_start, v_m_end, p_now);
       IF COALESCE(v_bloques,'') <> '' THEN
-        v_payload := jsonb_build_object('mes', v_mes, 'nombre', public._html_escape(COALESCE(v_rec.name,'')),
+        v_payload := jsonb_build_object('titulo','Tu Pulso de líder','mes', v_mes, 'nombre', public._html_escape(COALESCE(v_lead.name,'')),
                                         'intro', v_intro_lider, 'bloques', v_bloques);
-        PERFORM public.encolar_email('pulso-lider', v_rec.email, v_rec.name, v_payload, 5::smallint);
+        PERFORM public.encolar_email('pulso-lider', v_lead.email, v_lead.name, v_payload, 5::smallint);
+        FOR v_pas IN SELECT m.name, m.email FROM public.members m
+                     WHERE m.active AND m.role='pastor' AND m.email IS NOT NULL AND m.email <> '' LOOP
+          v_payload := jsonb_build_object('titulo','Copia · '||COALESCE(v_lead.name,''),'mes', v_mes,
+            'nombre', public._html_escape(COALESCE(v_pas.name,'')),
+            'intro', 'Esta es la copia del Pulso que recibió <b>'||public._html_escape(COALESCE(v_lead.name,''))||'</b> este mes, con su(s) banda(s).',
+            'bloques', v_bloques);
+          PERFORM public.encolar_email('pulso-lider', v_pas.email, v_pas.name, v_payload, 5::smallint);
+        END LOOP;
       END IF;
-    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'send_pulso_lider lider %: %', v_rec.email, SQLERRM; END;
+    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'send_pulso_lider lider %: %', v_lead.email, SQLERRM; END;
   END LOOP;
 
-  -- PASTORES: consolidado con TODAS las bandas (incluye las sin líder, como Jóvenes).
-  v_bloques := public._pulso_lider_bloques('pastor', NULL, v_m_start, v_m_end, p_now);
-  FOR v_rec IN
-    SELECT m.id, m.name, m.email FROM public.members m
-     WHERE m.active AND m.role='pastor' AND m.email IS NOT NULL AND m.email <> ''
-  LOOP
-    BEGIN
-      v_payload := jsonb_build_object('mes', v_mes, 'nombre', public._html_escape(COALESCE(v_rec.name,'')),
-                                      'intro', v_intro_pastor, 'bloques', v_bloques);
-      PERFORM public.encolar_email('pulso-lider', v_rec.email, v_rec.name, v_payload, 5::smallint);
-    EXCEPTION WHEN OTHERS THEN RAISE WARNING 'send_pulso_lider pastor %: %', v_rec.email, SQLERRM; END;
-  END LOOP;
+  -- BANDAS SIN LÍDER (hoy Jóvenes): una copia detallada a cada pastor.
+  BEGIN
+    v_bloques := public._pulso_lider_bloques('sinlider', NULL, v_m_start, v_m_end, p_now);
+    IF COALESCE(v_bloques,'') <> '' THEN
+      FOR v_pas IN SELECT m.name, m.email FROM public.members m
+                   WHERE m.active AND m.role='pastor' AND m.email IS NOT NULL AND m.email <> '' LOOP
+        v_payload := jsonb_build_object('titulo','Bandas sin líder','mes', v_mes,
+          'nombre', public._html_escape(COALESCE(v_pas.name,'')),
+          'intro', 'Pulso de las bandas que todavía no tienen líder designado.',
+          'bloques', v_bloques);
+        PERFORM public.encolar_email('pulso-lider', v_pas.email, v_pas.name, v_payload, 5::smallint);
+      END LOOP;
+    END IF;
+  EXCEPTION WHEN OTHERS THEN RAISE WARNING 'send_pulso_lider sinlider: %', SQLERRM; END;
 END;
 $fn$;
 
@@ -558,7 +578,7 @@ $fn$;
 INSERT INTO public.email_templates (slug, asunto, body_html, activo)
 VALUES (
   'pulso-lider',
-  'Tu Pulso de líder — {{mes}}',
+  '{{titulo}} — {{mes}}',
   $pulsohtml$<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
 <body style="margin:0;padding:0;background:#f0e8d8;">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f0e8d8;">
