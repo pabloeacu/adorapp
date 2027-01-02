@@ -1,9 +1,9 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { matchesSearch as matchesSearchText } from '../lib/searchText';
 import { useDocumentTitle } from '../hooks/useDocumentTitle';
 import {
   Plus, Calendar, Clock, Edit, Trash2,
-  Check, ChevronDown, AlertTriangle, UserPlus, X, Search
+  Check, ChevronDown, AlertTriangle, UserPlus, X, Search, Crown
 } from 'lucide-react';
 import { MicrophoneStage, UsersThree } from '@phosphor-icons/react';
 import { useAppStore, MEETING_TYPES } from '../stores/appStore';
@@ -30,6 +30,7 @@ export const Bandas = () => {
     bands, members, orders, bandTemporaryMembers,
     addBand, updateBand, deleteBand, getBandMembers,
     addPermanentBandMember, addTemporaryBandMember, removeTemporaryBandMember, getEffectiveBandMemberIds,
+    bandReportLeaders, fetchBandReportLeaders, setBandReportLeader, clearBandReportLeader,
   } = useAppStore();
   const userRole = useCurrentRole();
   const currentMember = useCurrentMember();
@@ -70,6 +71,49 @@ export const Bandas = () => {
     title: '',
     message: ''
   });
+
+  // Líder que recibe el Pulso mensual por banda (SOLO pastor). Se carga al montar;
+  // la escritura va por RPC (set/clear_band_report_leader, gate is_pastor server-side).
+  const [reportLeaderModal, setReportLeaderModal] = useState({ isOpen: false, band: null });
+  const [reportLeaderSel, setReportLeaderSel] = useState(null); // memberId elegido (null = sin líder)
+  const [reportLeaderSearch, setReportLeaderSearch] = useState('');
+  const [reportLeaderSaving, setReportLeaderSaving] = useState(false);
+
+  useEffect(() => {
+    if (isPastor) fetchBandReportLeaders();
+  }, [isPastor, fetchBandReportLeaders]);
+
+  const openReportLeaderModal = (band) => {
+    setReportLeaderSel(bandReportLeaders[band.id] || null);
+    setReportLeaderSearch('');
+    setReportLeaderModal({ isOpen: true, band });
+  };
+  const closeReportLeaderModal = () => {
+    setReportLeaderModal({ isOpen: false, band: null });
+    setReportLeaderSearch('');
+  };
+  const handleSaveReportLeader = async () => {
+    const band = reportLeaderModal.band;
+    if (!band || reportLeaderSaving) return;
+    setReportLeaderSaving(true);
+    const res = reportLeaderSel
+      ? await setBandReportLeader(band.id, reportLeaderSel)
+      : await clearBandReportLeader(band.id);
+    setReportLeaderSaving(false);
+    if (res?.ok) {
+      const who = reportLeaderSel ? (members.find(m => m.id === reportLeaderSel)?.name || 'La persona') : null;
+      closeReportLeaderModal();
+      setSuccessModal({
+        isOpen: true,
+        title: who ? 'Líder asignado' : 'Sin líder designado',
+        message: who
+          ? `${who} va a recibir el Pulso mensual de "${band.name}".`
+          : `"${band.name}" queda sin líder designado: el Pulso de esta banda les llega a los pastores.`,
+      });
+    } else {
+      setErrorModal({ isOpen: true, title: 'No se pudo guardar', message: saveErrorMessage(res?.error, 'Intentá de nuevo.') });
+    }
+  };
 
   // "Agregar miembro" (permanente o temporal) — visible para líder y pastor.
   const [addModal, setAddModal] = useState({ isOpen: false, band: null });
@@ -342,6 +386,32 @@ export const Bandas = () => {
 
               {isExpanded && (
                 <div className="border-t border-neutral-800 p-4 bg-neutral-800/20 animate-slide-up">
+                  {/* Líder que recibe el Pulso mensual (SOLO pastor) */}
+                  {isPastor && (() => {
+                    const rl = bandReportLeaders[band.id];
+                    const rlName = rl ? (members.find(m => m.id === rl)?.name) : null;
+                    return (
+                      <div className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-neutral-900 ring-1 ring-gold-500/15 p-3">
+                        <div className="min-w-0">
+                          <p className="flex items-center gap-1.5 text-[11px] font-medium uppercase tracking-wide text-gray-500">
+                            <Crown size={12} className="text-gold-400" /> Líder que recibe el Pulso mensual
+                          </p>
+                          <p className="text-sm font-medium truncate mt-0.5">
+                            {rlName ? rlName : <span className="text-gray-500">Sin asignar · lo reciben los pastores</span>}
+                          </p>
+                        </div>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          icon={Crown}
+                          onClick={(e) => { e.stopPropagation(); openReportLeaderModal(band); }}
+                        >
+                          {rlName ? 'Cambiar' : 'Asignar'}
+                        </Button>
+                      </div>
+                    );
+                  })()}
+
                   <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
                     <h4 className="text-sm font-medium text-gray-400">Miembros ({bandMembers.length})</h4>
                     <div className="flex flex-wrap items-center gap-2">
@@ -563,6 +633,94 @@ export const Bandas = () => {
             </div>
           </div>
         </form>
+      </Modal>
+
+      {/* Líder que recibe el Pulso mensual — solo pastor */}
+      <Modal
+        isOpen={reportLeaderModal.isOpen}
+        onClose={closeReportLeaderModal}
+        title={reportLeaderModal.band ? `Líder de reportes · ${reportLeaderModal.band.name}` : 'Líder de reportes'}
+        size="md"
+        footer={
+          <>
+            <Button variant="secondary" onClick={closeReportLeaderModal} disabled={reportLeaderSaving}>Cancelar</Button>
+            <Button onClick={handleSaveReportLeader} disabled={reportLeaderSaving}>
+              {reportLeaderSaving ? 'Guardando…' : 'Guardar'}
+            </Button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <p className="text-sm text-gray-400">
+            Elegí quién recibe el <span className="text-gold-300">Pulso mensual</span> de esta banda. Aparecen las personas con rol de líder. Si queda sin líder, el Pulso de esta banda les llega a los pastores.
+          </p>
+
+          {/* Opción: sin líder (vuelve a que lo reciban los pastores) */}
+          <button
+            type="button"
+            onClick={() => setReportLeaderSel(null)}
+            className={`w-full flex items-center gap-3 p-3 rounded-xl text-left transition-all border-2 ${reportLeaderSel === null ? 'border-gold-500/60 bg-gold-500/10' : 'border-neutral-800 hover:border-neutral-700'}`}
+          >
+            <div className="w-8 h-8 rounded-full bg-neutral-800 flex items-center justify-center shrink-0">
+              <X size={15} className="text-gray-400" />
+            </div>
+            <div className="flex-1 min-w-0">
+              <p className="font-medium text-sm">Sin líder designado</p>
+              <p className="text-xs text-gray-500">El Pulso de esta banda les llega a los pastores.</p>
+            </div>
+            {reportLeaderSel === null && (
+              <div className="w-5 h-5 rounded-full bg-gold-gradient flex items-center justify-center shrink-0"><Check size={12} className="text-black" /></div>
+            )}
+          </button>
+
+          {/* Lista de líderes activos (candidatos) */}
+          {(() => {
+            const leaders = members.filter(m => m.active && m.role === 'leader');
+            if (leaders.length === 0) {
+              return <p className="text-sm text-gray-500">No hay personas con rol de líder. Asigná el rol de líder en Miembros y volvé acá.</p>;
+            }
+            const filtered = leaders
+              .filter(m => matchesSearchText(reportLeaderSearch, m.name))
+              .sort((a, b) => a.name.localeCompare(b.name, 'es'));
+            return (
+              <>
+                <div className="relative">
+                  <Search size={15} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-gray-500" />
+                  <input
+                    type="text"
+                    value={reportLeaderSearch}
+                    onChange={(e) => setReportLeaderSearch(e.target.value)}
+                    placeholder="Buscar líder…"
+                    className="w-full pl-9 pr-3"
+                  />
+                </div>
+                {filtered.length === 0 ? (
+                  <p className="py-2 text-sm text-gray-500">Nadie coincide con “{reportLeaderSearch.trim()}”.</p>
+                ) : (
+                  <div className="grid grid-cols-1 gap-2 max-h-56 overflow-y-auto">
+                    {filtered.map((m) => (
+                      <button
+                        key={m.id}
+                        type="button"
+                        onClick={() => setReportLeaderSel(m.id)}
+                        className={`flex items-center gap-3 p-3 rounded-xl text-left transition-all border-2 ${reportLeaderSel === m.id ? 'border-gold-500/60 bg-gold-500/10' : 'border-neutral-800 hover:border-neutral-700'}`}
+                      >
+                        <Avatar name={m.name} size="sm" />
+                        <div className="flex-1 min-w-0">
+                          <p className="font-medium text-sm truncate">{m.name}</p>
+                          <p className="text-xs text-gray-500 truncate">Líder</p>
+                        </div>
+                        {reportLeaderSel === m.id && (
+                          <div className="w-5 h-5 rounded-full bg-gold-gradient flex items-center justify-center shrink-0"><Check size={12} className="text-black" /></div>
+                        )}
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </>
+            );
+          })()}
+        </div>
       </Modal>
 
       {/* Agregar miembro (permanente o temporal) — líder y pastor */}

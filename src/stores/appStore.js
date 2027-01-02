@@ -34,6 +34,7 @@ export const useAppStore = create((set, get) => ({
   collaborationParticipants: [], // participación propia + (para el que pidió) sus voluntarios
   serviceSchemas: [],            // "Esquema de reunión" por orden (accesorio)
   schemaTemplates: [],           // plantillas de esquema (pastor)
+  bandReportLeaders: {},         // { bandId: leaderMemberId } — líder que recibe el Pulso mensual (solo pastor lo ve/edita)
   loading: false,
   error: null,
 
@@ -955,6 +956,40 @@ export const useAppStore = create((set, get) => ({
     return data;
   },
 
+  // ---------- Líder que recibe el Pulso mensual por banda (solo pastor) ----------
+  // Tabla band_report_leader: SELECT solo-pastor (RLS). Un no-pastor lee 0 filas (no error),
+  // así que la carga es tolerante y la UI es pastor-only. Escritura SIEMPRE por RPC
+  // (set/clear_band_report_leader, gate is_pastor server-side) — el cliente nunca escribe
+  // la tabla directo. Se guarda como mapa { bandId: leaderMemberId }. Fuera del boot
+  // (landmine #62): lo pide la página de Bandas al montar (pastor).
+  fetchBandReportLeaders: async () => {
+    try {
+      const { data, error } = await supabase.from('band_report_leader').select('band_id, leader_member_id');
+      if (error) { console.warn('band_report_leader no disponible:', error.message); return; }
+      const map = {};
+      (data || []).forEach((r) => { map[r.band_id] = r.leader_member_id; });
+      set({ bandReportLeaders: map });
+    } catch (err) { console.warn('fetchBandReportLeaders error:', err?.message); }
+  },
+  setBandReportLeader: async (bandId, memberId) => {
+    try {
+      const { data, error } = await supabase.rpc('set_band_report_leader', { p_band_id: bandId, p_member_id: memberId });
+      if (error) return { error: error.message || 'error' };
+      if (!data || data.ok !== true) return { error: data?.error || 'Respuesta inválida del servidor.' };
+      set((state) => ({ bandReportLeaders: { ...state.bandReportLeaders, [bandId]: memberId } }));
+      return data;
+    } catch (err) { return { error: err?.message || 'error' }; }
+  },
+  clearBandReportLeader: async (bandId) => {
+    try {
+      const { data, error } = await supabase.rpc('clear_band_report_leader', { p_band_id: bandId });
+      if (error) return { error: error.message || 'error' };
+      if (!data || data.ok !== true) return { error: data?.error || 'Respuesta inválida del servidor.' };
+      set((state) => { const m = { ...state.bandReportLeaders }; delete m[bandId]; return { bandReportLeaders: m }; });
+      return data;
+    } catch (err) { return { error: err?.message || 'error' }; }
+  },
+
   // Relee UN orden desde la base y lo funde en el store (best-effort, sin throw).
   refetchOrder: async (id) => {
     try {
@@ -1262,6 +1297,7 @@ export const useAppStore = create((set, get) => ({
       collaborationParticipants: [],
       serviceSchemas: [],
       schemaTemplates: [],
+      bandReportLeaders: {},
       loading: false,
       error: null,
     });
